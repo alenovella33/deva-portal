@@ -217,8 +217,8 @@
 
   /* ================================ SHELL ================================ */
   const NAV = () => esAdmin()
-    ? [['diario', 'Diario', '📔'], ['actividades', 'Actividades', '🗂️'], ['chat', 'Chat', '💬'], ['reporte', 'Reporte', '📄'], ['usuarios', 'Usuarios', '👥'], ['perfil', 'Mi perfil', '⚙️']]
-    : [['actividades', 'Mi provincia', '🗂️'], ['chat', 'Chat', '💬'], ['diario', 'Diario', '📔'], ['reporte', 'Reporte', '📄'], ['perfil', 'Mi perfil', '⚙️']];
+    ? [['diario', 'Diario', '📔'], ['actividades', 'Actividades', '🗂️'], ['documentos', 'Documentos', '📁'], ['chat', 'Chat', '💬'], ['reporte', 'Reporte', '📄'], ['usuarios', 'Usuarios', '👥'], ['perfil', 'Mi perfil', '⚙️']]
+    : [['actividades', 'Mi provincia', '🗂️'], ['documentos', 'Documentos', '📁'], ['chat', 'Chat', '💬'], ['diario', 'Diario', '📔'], ['reporte', 'Reporte', '📄'], ['perfil', 'Mi perfil', '⚙️']];
 
   function renderShell() {
     $('#app').innerHTML = `<div class="shell">
@@ -300,7 +300,7 @@
     const f = S.filtros.act || (S.filtros.act = { desde: `${anio()}-01-01`, hasta: `${anio()}-12-31`, provincia_id: '', q: '' });
     main.innerHTML = `<header class="vh"><div>
         <h1>${esAdmin() ? 'Actividades de las provincias' : 'Mi provincia · ' + esc(provNombre(S.yo.provincia_id))}</h1>
-        <p class="sub">Cargá cada cosa que hacen durante el año: torneos, charlas, reuniones, fotos, notas de prensa. Todo queda guardado para el reporte anual.</p></div>
+        <p class="sub">Cargá cada cosa que hacen durante el año: torneos, charlas, reuniones, fotos, notas de prensa. Todo queda guardado para el reporte anual.${esAdmin() ? '' : ' ¿Ya tienen un informe armado, fotos o planillas? Subilos en <a href="#" id="ir-docs">📁 Documentos</a>.'}</p></div>
         <button class="btn prim" id="nueva">＋ Cargar actividad</button></header>
       <div class="filtros">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id) : ''}<input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}"></div>
       <div id="stats" class="stats"></div><div id="lista" class="lista"></div>`;
@@ -323,6 +323,7 @@
     };
     enlazarFiltros(main, f, (k) => (k === 'q' ? pintar() : cargar()));
     $('#nueva').onclick = () => formActividad(null, cargar);
+    $('#ir-docs')?.addEventListener('click', (e) => { e.preventDefault(); ir('documentos'); });
     $('#lista').addEventListener('click', async (e) => {
       const ed = e.target.closest('[data-editar]'), bo = e.target.closest('[data-borrar]');
       if (ed) formActividad(datos.find(a => a.id === ed.dataset.editar), cargar);
@@ -385,6 +386,140 @@
       const b = $('#guardar', m.el); b.disabled = true; b.textContent = nuevos.length ? 'Subiendo archivos…' : 'Guardando…';
       try { await API.guardarActividad(datos, nuevos, quitados); toast(nueva ? 'Actividad cargada ✔' : 'Cambios guardados ✔'); m.cerrar(); alGuardar && alGuardar(); }
       catch (err) { toast(errMsg(err), 'error'); b.disabled = false; b.textContent = 'Guardar actividad'; }
+    };
+  }
+
+  /* ============================== DOCUMENTOS ============================== */
+  const CATEGORIAS = ['Informe / reporte de la provincia', 'Presentación', 'Planilla / datos', 'Fotos y videos',
+    'Prensa / notas publicadas', 'Nota, convenio o documento oficial', 'Otro'];
+  const ICONO_CAT = { 'Informe / reporte de la provincia': '📑', 'Presentación': '📊', 'Planilla / datos': '📈', 'Fotos y videos': '📸',
+    'Prensa / notas publicadas': '📰', 'Nota, convenio o documento oficial': '📜', 'Otro': '📁' };
+  const coincideDoc = (d, q) => !q || [d.titulo, d.descripcion, d.categoria, provNombre(d.provincia_id), ...(d.archivos || []).map(x => x.nombre)]
+    .join(' ').toLowerCase().includes(q.toLowerCase());
+
+  function tarjetaDocumento(d, { conFecha = true, acciones = true } = {}) {
+    const arch = d.archivos || [];
+    const fotos = arch.filter(x => tipoAdj(x) === 'img'), otros = arch.filter(x => tipoAdj(x) !== 'img');
+    const f = new Date(d.fecha + 'T12:00:00');
+    return `<article class="act doc" data-id="${esc(d.id)}">
+      ${conFecha ? `<div class="act-fecha"><b>${f.getDate()}</b><span>${f.toLocaleDateString('es-AR', { month: 'short' })}</span><small>${f.getFullYear()}</small></div>` : ''}
+      <div class="act-body">
+        <div class="chips"><span class="chip prov">${esc(provNombre(d.provincia_id))}</span><span class="chip docu">${ICONO_CAT[d.categoria] || '📁'} ${esc(d.categoria)}</span><span class="chip suave">${arch.length} ${arch.length === 1 ? 'archivo' : 'archivos'}</span></div>
+        <h3>${esc(d.titulo)}</h3>
+        ${d.descripcion ? `<p class="desc">${linkify(d.descripcion)}</p>` : ''}
+        ${fotos.length ? `<div class="galeria">${fotos.map(x => adjuntoHTML(x)).join('')}</div>` : ''}
+        ${otros.length ? `<div class="archivos">${otros.map(x => adjuntoHTML(x)).join('')}</div>` : ''}
+        <div class="act-pie"><span class="autor">Subido por ${esc(nombreDe(d.autor_id))}</span>
+          ${acciones && puedeEditar(d) ? `<span><button class="btn sm" data-editar="${esc(d.id)}">Editar</button> <button class="btn sm peligro-t" data-borrar="${esc(d.id)}">Borrar</button></span>` : ''}</div>
+      </div></article>`;
+  }
+
+  VISTAS.documentos = async (main) => {
+    const f = S.filtros.doc || (S.filtros.doc = { desde: `${anio()}-01-01`, hasta: `${anio()}-12-31`, provincia_id: '', categoria: '', q: '' });
+    main.innerHTML = `<header class="vh"><div>
+        <h1>${esAdmin() ? 'Documentos de las provincias' : 'Documentos · ' + esc(provNombre(S.yo.provincia_id))}</h1>
+        <p class="sub">${esAdmin()
+          ? 'Informes, presentaciones, planillas, fotos y notas que subieron las provincias. Usalos como insumo para el reporte nacional.'
+          : 'Subí lo que ya tengan armado: informes, presentaciones, planillas, fotos, notas de prensa. La coordinación lo usa para el reporte nacional.'}</p></div>
+        <button class="btn prim" id="nuevo">＋ Subir documentos</button></header>
+      <label class="drop doc-drop" id="zona">📥 <b>Arrastrá acá tus archivos</b> o tocá para elegirlos<small>PDF, Word, Excel, PowerPoint, fotos, videos… hasta 50 MB cada uno</small><input type="file" multiple id="zfiles" hidden></label>
+      <div class="filtros">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id) : ''}
+        <select data-f="categoria">${opt('', f.categoria, 'Todas las categorías')}${CATEGORIAS.map(c => opt(c, f.categoria)).join('')}</select>
+        <input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}"></div>
+      <div id="stats" class="stats"></div><div id="lista" class="lista"></div>`;
+    let datos = [];
+    const pintar = () => {
+      const vis = datos.filter(d => (!f.categoria || d.categoria === f.categoria) && coincideDoc(d, f.q));
+      const arch = vis.reduce((s, d) => s + (d.archivos?.length || 0), 0);
+      const inf = vis.filter(d => d.categoria === CATEGORIAS[0]).length;
+      $('#stats').innerHTML = `<div class="kpi"><b>${num(vis.length)}</b><span>documentos</span></div><div class="kpi"><b>${num(arch)}</b><span>archivos</span></div><div class="kpi"><b>${num(inf)}</b><span>informes provinciales</span></div>${esAdmin() ? `<div class="kpi"><b>${new Set(vis.map(d => d.provincia_id)).size}</b><span>provincias que aportaron</span></div>` : ''}`;
+      $('#lista').innerHTML = vis.length ? vis.map(d => tarjetaDocumento(d)).join('')
+        : `<div class="vacio-box"><p>No hay documentos en este período.</p></div>`;
+      hidratar($('#lista'));
+    };
+    const cargar = async () => {
+      $('#lista').innerHTML = '<div class="cargando">Cargando…</div>';
+      datos = await API.documentos({ desde: f.desde, hasta: f.hasta, provincia_id: f.provincia_id ? +f.provincia_id : null });
+      pintar();
+    };
+    enlazarFiltros(main, f, (k) => (['q', 'categoria'].includes(k) ? pintar() : cargar()));
+    $('#nuevo').onclick = () => formDocumento(null, cargar);
+    const zona = $('#zona');
+    $('#zfiles').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) formDocumento(null, cargar, fs); };
+    zona.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('sobre'); });
+    zona.addEventListener('dragleave', () => zona.classList.remove('sobre'));
+    zona.addEventListener('drop', (e) => { e.preventDefault(); zona.classList.remove('sobre'); if (e.dataTransfer.files.length) formDocumento(null, cargar, [...e.dataTransfer.files]); });
+    $('#lista').addEventListener('click', async (e) => {
+      const ed = e.target.closest('[data-editar]'), bo = e.target.closest('[data-borrar]');
+      if (ed) formDocumento(datos.find(d => d.id === ed.dataset.editar), cargar);
+      if (bo) {
+        const d = datos.find(x => x.id === bo.dataset.borrar);
+        if (await confirmar(`Se va a borrar "${d.titulo}" con todos sus archivos.`)) {
+          try { await API.borrarDocumento(d); toast('Documento borrado'); cargar(); } catch (err) { toast(errMsg(err), 'error'); }
+        }
+      }
+    });
+    await cargar();
+  };
+
+  function categoriaSugerida(files) {
+    if (files.length && files.every(x => /^(image|video)\//.test(x.type))) return 'Fotos y videos';
+    const todos = (re) => files.length && files.every(x => re.test(x.name.toLowerCase()));
+    if (todos(/\.(xlsx?|csv|ods)$/)) return 'Planilla / datos';
+    if (todos(/\.(pptx?|odp|key)$/)) return 'Presentación';
+    return CATEGORIAS[0];
+  }
+
+  function formDocumento(d, alGuardar, iniciales = []) {
+    const nuevo = !d;
+    d = d ? { ...d } : {
+      fecha: hoyISO(), provincia_id: S.yo.provincia_id || '', categoria: categoriaSugerida(iniciales), archivos: [],
+      titulo: iniciales.length === 1 ? iniciales[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') : ''
+    };
+    const quitados = []; const nuevos = [];
+    const m = modal(`<h2>${nuevo ? 'Subir documentos' : 'Editar documento'}</h2>
+      <form id="fd" class="form grid2">
+        <label class="full">Título<input name="titulo" required maxlength="160" value="${esc(d.titulo || '')}" placeholder="Ej: Informe anual 2026 de la provincia"></label>
+        <label>Categoría<select name="categoria">${CATEGORIAS.map(c => opt(c, d.categoria)).join('')}</select></label>
+        <label>Fecha<input type="date" name="fecha" required value="${esc(d.fecha)}"><small>Fecha del documento o del período que cubre.</small></label>
+        ${esAdmin() ? `<label class="full">Provincia<select name="provincia_id" required>${opt('', d.provincia_id, 'Elegí…')}${S.provincias.map(p => opt(p.id, d.provincia_id, p.nombre)).join('')}</select></label>` : ''}
+        <label class="full">Descripción<textarea name="descripcion" rows="3" placeholder="Opcional: qué contiene, para quién se armó, qué período cubre…">${esc(d.descripcion || '')}</textarea></label>
+        <div class="full"><div class="lbl">Archivos</div>
+          <div id="adj-ex" class="adj-list"></div><div id="adj-nu" class="adj-list"></div>
+          <label class="drop">📎 Agregar archivos (o arrastralos acá)<input type="file" multiple id="files" hidden></label></div>
+        <div class="acciones full"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn prim" id="guardar">${nuevo ? 'Subir' : 'Guardar cambios'}</button></div>
+      </form>`, 700);
+    const pintarAdj = () => {
+      $('#adj-ex', m.el).innerHTML = (d.archivos || []).filter(x => !quitados.includes(x))
+        .map((x, i) => `<span class="adj-chip">📄 ${esc(x.nombre)} <button type="button" data-qx="${i}" title="Quitar">✕</button></span>`).join('');
+      $('#adj-nu', m.el).innerHTML = nuevos.map((x, i) => `<span class="adj-chip nuevo">＋ ${esc(x.name)} <small>${fTam(x.size)}</small> <button type="button" data-qn="${i}" title="Quitar">✕</button></span>`).join('');
+    };
+    const agregar = (files) => {
+      for (const x of files) { if (x.size > MAX_ARCHIVO) toast(`"${x.name}" supera los 50 MB`, 'error'); else nuevos.push(x); }
+      pintarAdj();
+    };
+    m.el.addEventListener('click', (e) => {
+      const qx = e.target.closest('[data-qx]'), qn = e.target.closest('[data-qn]');
+      if (qx) { const vis = (d.archivos || []).filter(x => !quitados.includes(x)); quitados.push(vis[+qx.dataset.qx]); pintarAdj(); }
+      if (qn) { nuevos.splice(+qn.dataset.qn, 1); pintarAdj(); }
+    });
+    $('#files', m.el).onchange = (e) => { agregar(e.target.files); e.target.value = ''; };
+    const drop = $('.drop', m.el);
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('sobre'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('sobre'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('sobre'); agregar(e.dataTransfer.files); });
+    agregar(iniciales);
+    $('#fd', m.el).onsubmit = async (e) => {
+      e.preventDefault();
+      const quedan = (d.archivos || []).length - quitados.length + nuevos.length;
+      if (!quedan) return toast('Agregá al menos un archivo.', 'error');
+      const fd = Object.fromEntries(new FormData(e.target));
+      const datos = { ...d, ...fd, provincia_id: +(fd.provincia_id || d.provincia_id) };
+      const b = $('#guardar', m.el); b.disabled = true; b.textContent = 'Guardando…';
+      try {
+        await API.guardarDocumento(datos, nuevos, quitados, (i, n) => { b.textContent = `Subiendo ${i} de ${n}…`; });
+        toast(nuevo ? 'Documentos subidos ✔' : 'Cambios guardados ✔'); m.cerrar(); alGuardar && alGuardar();
+      } catch (err) { toast(errMsg(err), 'error'); b.disabled = false; b.textContent = nuevo ? 'Subir' : 'Guardar cambios'; }
     };
   }
 
@@ -643,26 +778,28 @@
   VISTAS.diario = async (main) => {
     const f = S.filtros.diario || (S.filtros.diario = { desde: `${anio()}-01-01`, hasta: hoyISO(), provincia_id: '', tipo: '', chat: true, q: '' });
     main.innerHTML = `<header class="vh"><div><h1>Diario</h1>
-        <p class="sub">${esAdmin() ? 'Todo lo que cargan las provincias y lo que guardaste del chat, día por día.' : 'Lo que cargó tu provincia, día por día.'}</p></div>
+        <p class="sub">${esAdmin() ? 'Todo lo que cargan y suben las provincias, y lo que guardaste del chat, día por día.' : 'Lo que cargó y subió tu provincia, día por día.'}</p></div>
         <button class="btn prim" id="arep">📄 Armar reporte de este período</button></header>
       <div class="filtros">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id) : ''}
         <select data-f="tipo">${opt('', f.tipo, 'Todos los tipos')}${TIPOS.map(t => opt(t, f.tipo)).join('')}</select>
         <input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}">
         <label class="chk"><input type="checkbox" data-f="chat" ${f.chat ? 'checked' : ''}> Incluir 📌 del chat</label></div>
       <div id="stats" class="stats"></div><div id="diario" class="diario"></div>`;
-    let acts = [], dest = [];
+    let acts = [], dest = [], docs = [];
     const pintar = () => {
       const A = acts.filter(a => (!f.tipo || a.tipo === f.tipo) && coincide(a, f.q));
+      const DO = f.tipo ? [] : docs.filter(d => coincideDoc(d, f.q));
       const M = !f.chat || f.tipo ? [] : dest.filter(m => {
         if (f.q && !(m.texto || '').toLowerCase().includes(f.q.toLowerCase())) return false;
         if (!f.provincia_id) return true;
         return m.canal === 'prov_' + f.provincia_id || perfil(m.autor_id)?.provincia_id === +f.provincia_id;
       });
       const items = [...A.map(a => ({ dia: a.fecha, t: a.creado || '', html: tarjetaActividad(a, { conFecha: false, acciones: false }) })),
+        ...DO.map(d => ({ dia: d.fecha, t: d.creado || '', html: tarjetaDocumento(d, { conFecha: false, acciones: false }) })),
         ...M.map(m => ({ dia: diaDe(m.creado), t: m.creado, html: tarjetaMensaje(m) }))]
         .sort((x, y) => y.dia.localeCompare(x.dia) || String(y.t).localeCompare(String(x.t)));
       const part = A.reduce((s, a) => s + (+a.participantes || 0), 0);
-      $('#stats').innerHTML = `<div class="kpi"><b>${num(A.length)}</b><span>actividades</span></div><div class="kpi"><b>${num(part)}</b><span>participantes</span></div>${esAdmin() ? `<div class="kpi"><b>${new Set(A.map(a => a.provincia_id)).size}</b><span>provincias</span></div>` : ''}<div class="kpi"><b>${num(M.length)}</b><span>📌 del chat</span></div>`;
+      $('#stats').innerHTML = `<div class="kpi"><b>${num(A.length)}</b><span>actividades</span></div><div class="kpi"><b>${num(part)}</b><span>participantes</span></div>${esAdmin() ? `<div class="kpi"><b>${new Set(A.map(a => a.provincia_id)).size}</b><span>provincias</span></div>` : ''}<div class="kpi"><b>${num(DO.length)}</b><span>📁 documentos</span></div><div class="kpi"><b>${num(M.length)}</b><span>📌 del chat</span></div>`;
       if (!items.length) { $('#diario').innerHTML = '<div class="vacio-box">No hay registros en este período.</div>'; return; }
       let html = '', mesAct = '', diaAct = '';
       for (const it of items) {
@@ -682,9 +819,10 @@
     };
     const cargar = async () => {
       $('#diario').innerHTML = '<div class="cargando">Cargando…</div>';
-      [acts, dest] = await Promise.all([
+      [acts, dest, docs] = await Promise.all([
         API.actividades({ desde: f.desde, hasta: f.hasta, provincia_id: f.provincia_id ? +f.provincia_id : null }),
-        API.destacados({ desde: f.desde, hasta: f.hasta })]);
+        API.destacados({ desde: f.desde, hasta: f.hasta }),
+        API.documentos({ desde: f.desde, hasta: f.hasta, provincia_id: f.provincia_id ? +f.provincia_id : null }).catch(() => [])]);
       pintar();
     };
     enlazarFiltros(main, f, (k) => (['q', 'tipo', 'chat'].includes(k) ? pintar() : cargar()));
@@ -708,18 +846,21 @@
       <div class="filtros no-print">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id, 'Todas las provincias') : ''}
         <label class="chk"><input type="checkbox" data-f="fotos" ${f.fotos ? 'checked' : ''}> Incluir fotos</label>
         <label class="chk"><input type="checkbox" data-f="chat" ${f.chat ? 'checked' : ''}> Incluir 📌 del chat</label>
+        <label class="chk"><input type="checkbox" data-f="docs" ${f.docs !== false ? 'checked' : ''}> Incluir 📁 documentos</label>
         <button class="btn prim" id="gen">Generar reporte</button></div>
       <div class="rep-acc no-print" id="racc" hidden><button class="btn" id="pdf">🖨️ Imprimir / Guardar PDF</button><button class="btn" id="csv">⬇️ Descargar Excel (CSV)</button></div>
       <div id="rep"></div>`;
     let acts = [];
     const generar = async () => {
       $('#rep').innerHTML = '<div class="cargando">Armando el reporte…</div>';
-      const [a, d] = await Promise.all([
+      const [a, d, ds] = await Promise.all([
         API.actividades({ desde: f.desde, hasta: f.hasta, provincia_id: f.provincia_id ? +f.provincia_id : null }),
-        f.chat ? API.destacados({ desde: f.desde, hasta: f.hasta }) : Promise.resolve([])]);
+        f.chat ? API.destacados({ desde: f.desde, hasta: f.hasta }) : Promise.resolve([]),
+        f.docs !== false ? API.documentos({ desde: f.desde, hasta: f.hasta, provincia_id: f.provincia_id ? +f.provincia_id : null }).catch(() => []) : Promise.resolve([])]);
       acts = a.slice().sort((x, y) => x.fecha.localeCompare(y.fecha));
       const dest = f.provincia_id ? d.filter(m => m.canal === 'prov_' + f.provincia_id || perfil(m.autor_id)?.provincia_id === +f.provincia_id) : d;
-      $('#rep').innerHTML = documentoReporte(acts, dest, f);
+      const docs = ds.slice().sort((x, y) => provNombre(x.provincia_id).localeCompare(provNombre(y.provincia_id), 'es') || x.fecha.localeCompare(y.fecha));
+      $('#rep').innerHTML = documentoReporte(acts, dest, f, docs);
       $('#racc').hidden = false;
       hidratar($('#rep'));
     };
@@ -730,7 +871,7 @@
     await generar();
   };
 
-  function documentoReporte(acts, dest, f) {
+  function documentoReporte(acts, dest, f, docs = []) {
     const total = acts.length, part = acts.reduce((s, a) => s + (+a.participantes || 0), 0);
     const arch = acts.reduce((s, a) => s + (a.adjuntos?.length || 0), 0);
     const porProv = new Map(), porTipo = new Map(), porMes = new Map();
@@ -766,6 +907,12 @@
       <h2>Actividades por mes</h2><div class="barras">${meses.map(mk => { const v = porMes.get(mk) || 0; return `<div class="barra"><span class="bl">${new Date(mk + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'short', year: '2-digit' })}</span><span class="bt"><span style="width:${v / maxMes * 100}%"></span></span><span class="bv">${v}</span></div>`; }).join('')}</div>
       <h2>Detalle de actividades</h2>
       ${provsOrden.map(id => `<section class="rep-prov"><h3>${esc(provNombre(id))} <small>${porProv.get(id).n} actividades · ${num(porProv.get(id).part)} participantes</small></h3>${porProv.get(id).acts.map(item).join('')}</section>`).join('')}`}
+      ${docs.length ? `<h2>Documentos aportados por ${f.provincia_id ? 'la provincia' : 'las provincias'}</h2>
+        <table class="tabla docs-tabla"><thead><tr><th>Fecha</th>${f.provincia_id ? '' : '<th>Provincia</th>'}<th>Documento</th><th>Archivos</th></tr></thead><tbody>
+        ${docs.map(d => `<tr><td>${fCorta(d.fecha)}</td>${f.provincia_id ? '' : `<td>${esc(provNombre(d.provincia_id))}</td>`}
+          <td><b>${esc(d.titulo)}</b><div class="ri-meta">${esc(d.categoria)}</div>${d.descripcion ? `<div class="mini">${esc(d.descripcion)}</div>` : ''}</td>
+          <td>${(d.archivos || []).map(x => `<a class="doc-link" data-media="${mref(x)}" target="_blank" rel="noopener" download="${esc(x.nombre)}">📎 ${esc(x.nombre)}</a>`).join('<br>')}</td></tr>`).join('')}
+        </tbody></table>` : ''}
       ${dest.length ? `<h2>Registros destacados del chat</h2>${dest.map(m => `<div class="ri"><div class="ri-f">${fCorta(diaDe(m.creado))}</div><div class="ri-b"><b>${esc(nombreDe(m.autor_id))}</b> <span class="ri-meta">· ${esc(nombreCanal(m.canal))}</span>${m.texto ? `<p>${linkify(m.texto)}</p>` : ''}${m.adjunto && f.fotos && tipoAdj(m.adjunto) === 'img' ? `<div class="ri-fotos"><img data-media="${mref(m.adjunto)}" alt=""></div>` : m.adjunto ? `<p class="mini">📎 ${esc(m.adjunto.nombre)}</p>` : ''}</div></div>`).join('')}` : ''}
       <div class="rep-pie">Generado el ${new Date().toLocaleString('es-AR')} por ${esc(S.yo.nombre || S.yo.email)} · Portal de Referentes DEVA</div>
     </div>`;
