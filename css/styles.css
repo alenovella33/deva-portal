@@ -271,11 +271,79 @@ textarea { resize: vertical; }
 .toast.error { background: var(--err); }
 .toast.fuera { opacity: 0; transform: translateY(8px); }
 
+/* Botón y selector de tema */
+.btn-tema { border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: #fff; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 1rem; flex: none; display: inline-grid; place-items: center; padding: 0; }
+.btn-tema:hover { background: rgba(255,255,255,.14); }
+.login-wrap { position: relative; }
+.login-wrap > .btn-tema { position: absolute; top: 16px; right: 16px; }
+.tema-opc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tema-b { display: grid; gap: 4px; justify-items: center; padding: 12px 6px; border: 2px solid var(--borde); border-radius: 10px; background: var(--card); cursor: pointer; font-weight: 600; font-size: .85rem; }
+.tema-b span { font-size: 1.4rem; }
+.tema-b.activo { border-color: var(--celeste); background: var(--sel); }
+
+/* ============================ MODO OSCURO ============================ */
+:root { --sel: #e8f1fc; --suave: #f2f4f7; color-scheme: light; }
+@media screen {
+  html[data-tema="oscuro"] {
+    color-scheme: dark;
+    --bg: #0b1120; --card: #151d2e; --txt: #e4e9f2; --mut: #94a0b8; --borde: #26314a;
+    --chatbg: #0e1626; --mio: #1d4466; --sel: #1b2c48; --suave: #1e283b; --celeste: #4aa3ec;
+    --sombra: 0 1px 2px rgba(0,0,0,.35);
+  }
+  html[data-tema="oscuro"] .side { background: #0a1124; border-right: 1px solid var(--borde); }
+  html[data-tema="oscuro"] .nav-btn.activo { background: #172447; }
+  /* superficies que eran blancas */
+  html[data-tema="oscuro"] :is(.btn, .demo-u, .chat-lista, .conv-head, .sin-msgs, .dia-sep span, .burbuja, .popmenu, .adj-prev, .grabando, .reporte-doc, .modal, .login-card) { background: var(--card); }
+  html[data-tema="oscuro"] :is(.btn:hover, .citem:hover, .popmenu button:hover, .modal-x:hover, .demo-u:hover) { background: var(--suave); }
+  html[data-tema="oscuro"] .btn.prim { background: var(--celeste); color: #fff; }
+  html[data-tema="oscuro"] .btn.prim:hover { background: #3b8fd4; }
+  html[data-tema="oscuro"] .btn.peligro { background: var(--err); }
+  html[data-tema="oscuro"] .side-user .salir { background: transparent; }
+  html[data-tema="oscuro"] :is(input, select, textarea) { background: #0f1727; border-color: #2c3852; }
+  html[data-tema="oscuro"] input:disabled { background: var(--suave); }
+  html[data-tema="oscuro"] :is(.form label, .fl, .lbl) { color: #c3cbdb; }
+  html[data-tema="oscuro"] .btn-icon:hover { background: rgba(255,255,255,.08); }
+  /* fondos suaves */
+  html[data-tema="oscuro"] :is(.adj-chip, .file-card, .chip.suave, .act-fecha, .reporte-doc h3, .tabla th, .tabla tr.tot td, .bt, .composer) { background: var(--suave); }
+  html[data-tema="oscuro"] :is(.galeria .media-img, .burbuja .chat-img) { background: #1e283b; }
+  html[data-tema="oscuro"] .burbuja .file-card { background: rgba(255,255,255,.06); }
+  html[data-tema="oscuro"] .msg.mio .burbuja { background: var(--mio); }
+  html[data-tema="oscuro"] .citem.activo { background: var(--sel); }
+  html[data-tema="oscuro"] .chat-conv { background-image: radial-gradient(rgba(255,255,255,.04) 1px, transparent 1px); }
+  html[data-tema="oscuro"] .composer textarea { background: var(--card); }
+  /* títulos y números que eran azul marino */
+  html[data-tema="oscuro"] :is(.kpi b, .act-fecha b, .diario .mes, .rep-head h1, .rep-kpis b, .reporte-doc h2, .ri-f) { color: #cfe0ff; }
+  html[data-tema="oscuro"] .rep-head { border-bottom-color: #3a4d78; }
+  html[data-tema="oscuro"] :is(.dia-fecha b, .chip.prov) { background: #24407f; }
+  /* chips y avisos de color */
+  html[data-tema="oscuro"] .chip { background: #17304f; color: #9ccaf5; }
+  html[data-tema="oscuro"] .chip.suave { color: #b4bfd3; }
+  html[data-tema="oscuro"] .chip.chat { background: #3a2d10; color: #f3c56b; }
+  html[data-tema="oscuro"] .chip.docu { background: #143322; color: #7fd6a0; }
+  html[data-tema="oscuro"] .chip.prov { color: #fff; }
+  html[data-tema="oscuro"] .avatar.grp { background: #1f3352; }
+  html[data-tema="oscuro"] .adj-chip.nuevo { background: #143322; }
+  html[data-tema="oscuro"] .logros { background: #12261b; }
+  html[data-tema="oscuro"] .d-msg { background: #1f1b12; border-color: #4a3c17; }
+  html[data-tema="oscuro"] .aviso { background: #2b2412; border-color: #5c4a1a; }
+  html[data-tema="oscuro"] .aviso.ok { background: #12291c; border-color: #22553a; }
+  html[data-tema="oscuro"] .error-box { background: #3a1717; color: #ff9b9b; }
+  html[data-tema="oscuro"] .usuarios tr.pend { background: #2a2312; }
+  html[data-tema="oscuro"] :is(.drop:hover, .drop.sobre) { background: #13263f; }
+  html[data-tema="oscuro"] .drop { border-color: #34425f; }
+  html[data-tema="oscuro"] .dia-sep span { color: var(--mut); }
+  html[data-tema="oscuro"] .login-wrap { background: radial-gradient(circle at 20% 10%, #1a2c57 0, #070c1a 60%); }
+  html[data-tema="oscuro"] .modal-bg { background: rgba(0,0,0,.65); }
+  html[data-tema="oscuro"] .toast.ok { background: #13753f; }
+}
+
 /* Celular */
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .side { order: 2; flex-direction: row; padding: 0; gap: 0; }
   .brand, .side-user, .demo-tag { display: none; }
+  .tema-opc { grid-template-columns: 1fr; }
+  .tema-b { grid-auto-flow: column; justify-content: start; gap: 10px; }
   .side nav { display: flex; width: 100%; justify-content: space-around; }
   .nav-btn { flex-direction: column; gap: 2px; padding: 8px 4px; font-size: .68rem; position: relative; flex: 1; align-items: center; }
   .nav-btn .ni { font-size: 1.2rem; }
