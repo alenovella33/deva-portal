@@ -67,6 +67,24 @@
     return m;
   };
 
+  /* Tema claro / oscuro: 'claro' | 'oscuro' | 'auto' (sigue al dispositivo) */
+  const TEMA_KEY = 'deva_tema';
+  const mqOscuro = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  const temaElegido = () => { const t = localStorage.getItem(TEMA_KEY); return ['claro', 'oscuro'].includes(t) ? t : 'auto'; };
+  const esOscuro = () => document.documentElement.dataset.tema === 'oscuro';
+  function aplicarTema() {
+    const t = temaElegido();
+    const oscuro = t === 'oscuro' || (t === 'auto' && !!mqOscuro?.matches);
+    document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+    $('meta[name="theme-color"]')?.setAttribute('content', oscuro ? '#0a1124' : '#0f1b3d');
+    $$('[data-tema-btn]').forEach(b => { b.textContent = oscuro ? '☀️' : '🌙'; b.title = oscuro ? 'Pasar a modo claro' : 'Pasar a modo oscuro'; });
+  }
+  function elegirTema(t) { localStorage.setItem(TEMA_KEY, t); aplicarTema(); }
+  mqOscuro?.addEventListener?.('change', aplicarTema);
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-tema-btn]')) elegirTema(esOscuro() ? 'claro' : 'oscuro'); });
+  aplicarTema();
+  const BTN_TEMA = '<button type="button" class="btn-tema" data-tema-btn aria-label="Cambiar modo claro u oscuro"></button>';
+
   /* Archivos privados: se piden con URL firmada al mostrarlos */
   const MEDIA = new Map(); let mseq = 0;
   const mref = (a) => { const k = 'm' + (++mseq); MEDIA.set(k, a); return k; };
@@ -169,10 +187,11 @@
         <button class="btn prim ancho">Entrar</button>
         <p class="links"><a href="#" data-modo="registro">Crear cuenta</a> · <a href="#" data-modo="recuperar">Olvidé mi contraseña</a></p></form>`;
     }
-    $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
+    $('#app').innerHTML = `<div class="login-wrap">${BTN_TEMA}<div class="login-card">
       <div class="brand-lg">${LOGO}<div><b>DEVA</b><span>Portal de Referentes Provinciales</span></div></div>
       <p class="login-sub">Espacio privado de trabajo de la Asociación Civil de Deportes Electrónicos y Videojuegos de Argentina.</p>
       ${cuerpo}</div></div>`;
+    aplicarTema();
     $$('[data-u]').forEach(b => b.onclick = () => API.entrarComo(b.dataset.u));
     $$('[data-modo]').forEach(a => a.onclick = (e) => { e.preventDefault(); renderLogin(a.dataset.modo); });
     const f = $('#flog');
@@ -223,7 +242,7 @@
   function renderShell() {
     $('#app').innerHTML = `<div class="shell">
       <aside class="side">
-        <div class="brand">${LOGO}<div><b>DEVA</b><span>${esAdmin() ? 'Coordinación nacional' : esc(provNombre(S.yo.provincia_id))}</span></div></div>
+        <div class="brand">${LOGO}<div class="flex1"><b>DEVA</b><span>${esAdmin() ? 'Coordinación nacional' : esc(provNombre(S.yo.provincia_id))}</span></div>${BTN_TEMA}</div>
         <nav>${NAV().map(([k, t, i]) => `<button class="nav-btn" data-ir="${k}"><span class="ni">${i}</span><span class="nt">${t}</span>${k === 'chat' ? '<span class="badge" id="badge-chat" hidden></span>' : ''}</button>`).join('')}</nav>
         <div class="side-user">${avatarHTML(S.yo)}<div class="su-txt"><b>${esc(S.yo.nombre || S.yo.email)}</b><span>${esAdmin() ? 'Administrador' : 'Referente'}</span></div>
           <button class="btn sm salir" id="salir" title="Cerrar sesión">Salir</button></div>
@@ -232,6 +251,7 @@
       <main id="main" class="main"></main></div>`;
     $$('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
     $('#salir').onclick = () => API.salir();
+    aplicarTema();
     actualizarBadge();
   }
 
@@ -969,10 +989,18 @@
         <label>Mail<input value="${esc(S.yo.email || '')}" disabled></label>
         <label>Rol<input value="${esAdmin() ? 'Administrador' : 'Referente · ' + esc(provNombre(S.yo.provincia_id))}" disabled></label>
         <div class="acciones"><button class="btn prim">Guardar</button></div></form></div>
+      <div class="card"><h2>Apariencia</h2><div class="tema-opc" role="radiogroup">
+        ${[['claro', '☀️', 'Claro'], ['oscuro', '🌙', 'Oscuro'], ['auto', '💻', 'Como el dispositivo']].map(([v, i, t]) =>
+          `<button type="button" class="tema-b ${temaElegido() === v ? 'activo' : ''}" data-tema-opc="${v}" role="radio" aria-checked="${temaElegido() === v}"><span>${i}</span>${t}</button>`).join('')}
+      </div></div>
       ${API.modo === 'supabase' ? `<div class="card"><h2>Cambiar contraseña</h2><form class="form" id="fc">
         <label>Contraseña nueva<input type="password" name="c" minlength="8" required autocomplete="new-password"></label>
         <div class="acciones"><button class="btn">Cambiar contraseña</button></div></form></div>`
         : `<div class="card"><h2>Modo demo</h2><p>Los datos de prueba están guardados solo en este navegador.</p><button class="btn peligro" id="reset">Reiniciar datos de la demo</button></div>`}`;
+    $$('[data-tema-opc]').forEach(b => b.onclick = () => {
+      elegirTema(b.dataset.temaOpc);
+      $$('[data-tema-opc]').forEach(x => { x.classList.toggle('activo', x === b); x.setAttribute('aria-checked', x === b); });
+    });
     $('#fp').onsubmit = async (e) => {
       e.preventDefault();
       try { S.yo = await API.actualizarPerfil(S.yo.id, { nombre: new FormData(e.target).get('nombre').trim() }); S.perfiles = await API.perfiles(); renderShell(); ir('perfil'); toast('Perfil actualizado ✔'); }
