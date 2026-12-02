@@ -2,7 +2,9 @@
 (function () {
   'use strict';
   const CFG = window.DEVA_CONFIG || {};
-  const usarSupabase = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+  // ?demo en la dirección fuerza el modo demostración (datos de prueba, solo en este navegador)
+  const forzarDemo = new URLSearchParams(location.search).has('demo');
+  const usarSupabase = !forzarDemo && !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
 
   const PROVINCIAS = [
     [1,'Buenos Aires','Centro'],[2,'Ciudad Autónoma de Buenos Aires','Centro'],[3,'Catamarca','NOA'],
@@ -16,6 +18,8 @@
 
   const CAMPOS = ['provincia_id','fecha','titulo','tipo','disciplina','modalidad','lugar','participantes','descripcion','logros'];
   const pick = (o) => Object.fromEntries(CAMPOS.map(k => [k, o[k] ?? null]));
+  const CAMPOS_DOC = ['provincia_id','fecha','titulo','categoria','descripcion'];
+  const pickDoc = (o) => Object.fromEntries(CAMPOS_DOC.map(k => [k, o[k] ?? null]));
   const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
     : 'id-' + Date.now().toString(16) + '-' + Math.random().toString(16).slice(2);
   const canalDM = (a, b) => 'dm_' + [a, b].sort().join('_');
@@ -97,6 +101,30 @@
         ok(await c.from('actividades').delete().eq('id', a.id));
       },
 
+      async documentos({ desde, hasta, provincia_id } = {}) {
+        let q = c.from('documentos').select('*')
+          .order('fecha', { ascending: false }).order('creado', { ascending: false });
+        if (desde) q = q.gte('fecha', desde);
+        if (hasta) q = q.lte('fecha', hasta);
+        if (provincia_id) q = q.eq('provincia_id', provincia_id);
+        return ok(await q.limit(10000));
+      },
+      async guardarDocumento(doc, nuevos = [], quitados = [], progreso) {
+        const arch = (doc.archivos || []).filter(a => !quitados.some(q => q.path === a.path));
+        for (let i = 0; i < nuevos.length; i++) {
+          progreso && progreso(i + 1, nuevos.length);
+          arch.push(await this.subir(`documentos/${doc.provincia_id}`, nuevos[i]));
+        }
+        if (quitados.length) await c.storage.from(B).remove(quitados.map(q => q.path));
+        const fila = { ...pickDoc(doc), archivos: arch, actualizado: new Date().toISOString() };
+        if (doc.id) return ok(await c.from('documentos').update(fila).eq('id', doc.id).select().single());
+        return ok(await c.from('documentos').insert(fila).select().single());
+      },
+      async borrarDocumento(d) {
+        if (d.archivos?.length) await c.storage.from(B).remove(d.archivos.map(x => x.path));
+        ok(await c.from('documentos').delete().eq('id', d.id));
+      },
+
       async mensajes(canal, limite = 300) {
         const d = ok(await c.from('mensajes').select('*').eq('canal', canal)
           .order('creado', { ascending: false }).limit(limite));
@@ -150,7 +178,7 @@
     let db = cargar();
 
     function cargar() {
-      try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.perfiles) return d; } catch (e) {}
+      try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.perfiles) { d.documentos = d.documentos || []; return d; } } catch (e) {}
       const d = semilla(); localStorage.setItem(KEY, JSON.stringify(d)); return d;
     }
     function guardar() {
@@ -226,6 +254,25 @@
         guardar(); return pausa({ ...a });
       },
       async borrarActividad(a) { db.actividades = db.actividades.filter(x => x.id !== a.id); guardar(); },
+
+      async documentos({ desde, hasta, provincia_id } = {}) {
+        db = cargar();
+        return pausa(db.documentos.filter(d => puedeVerProv(d.provincia_id)
+          && (!desde || d.fecha >= desde) && (!hasta || d.fecha <= hasta)
+          && (!provincia_id || d.provincia_id === +provincia_id)).sort(porFechaDesc));
+      },
+      async guardarDocumento(doc, nuevos = [], quitados = [], progreso) {
+        if (!puedeVerProv(doc.provincia_id)) throw new Error('No tenés permiso para cargar en esa provincia.');
+        const arch = (doc.archivos || []).filter(a => !quitados.some(q => q.path === a.path));
+        for (let i = 0; i < nuevos.length; i++) { progreso && progreso(i + 1, nuevos.length); arch.push(await leer(nuevos[i])); }
+        const ahora = new Date().toISOString();
+        let d;
+        if (doc.id) { d = db.documentos.find(x => x.id === doc.id); Object.assign(d, pickDoc(doc), { archivos: arch, actualizado: ahora }); }
+        else { d = { id: uid(), autor_id: yo().id, creado: ahora, actualizado: ahora, ...pickDoc(doc), archivos: arch }; db.documentos.push(d); }
+        d.provincia_id = +d.provincia_id;
+        guardar(); return pausa({ ...d });
+      },
+      async borrarDocumento(d) { db.documentos = db.documentos.filter(x => x.id !== d.id); guardar(); },
 
       async mensajes(canal) {
         db = cargar();
@@ -305,7 +352,21 @@
       M('prov_13', 'u-mza', 'Les comparto que el gobierno provincial ofreció el estadio cubierto para 2027.', 3, 16, 5, true),
       M(canalDM('u-admin', 'u-lpampa'), 'u-lpampa', 'Hola, ¿podemos hablar de los fondos para la jornada en Gral. Pico?', 4, 12, 0)
     ];
-    return { perfiles, actividades, mensajes };
+    const csv = (filas) => ({ path: 'demo/' + uid(), nombre: 'datos.csv', tipo: 'text/csv', tam: filas.length,
+      url: 'data:text/csv;charset=utf-8,' + encodeURIComponent(filas) });
+    const D = (prov, mes, dia, titulo, categoria, descripcion, archivos, autor) => ({
+      id: uid(), provincia_id: prov, fecha: `${y}-${pad(mes)}-${pad(dia)}`, titulo, categoria, descripcion, archivos, autor_id: autor,
+      creado: `${y}-${pad(mes)}-${pad(dia)}T21:00:00.000Z`, actualizado: `${y}-${pad(mes)}-${pad(dia)}T21:00:00.000Z`
+    });
+    const documentos = [
+      D(7, 7, 10, 'Informe primer semestre – DEVA Corrientes', 'Informe / reporte de la provincia',
+        'Informe que armamos para la Secretaría de Deportes. Resume torneos, charlas y clubes.',
+        [{ ...csv('Mes;Actividades;Participantes\nMarzo;1;64\nJunio;1;180\n'), nombre: 'informe-1er-semestre-corrientes.csv' }], 'u-ctes'),
+      D(13, 8, 1, 'Planilla de clubes certificados', 'Planilla / datos',
+        'Listado de clubes con su estado de certificación.',
+        [{ ...csv('Club;Ciudad;Estado\nArena Cuyo;Mendoza;Certificado\nGodoy Cruz Esports;Godoy Cruz;Certificado\nMaipú Gaming;Maipú;Certificado\n'), nombre: 'clubes-mendoza.csv' }], 'u-mza')
+    ];
+    return { perfiles, actividades, mensajes, documentos };
   }
 
   window.API = usarSupabase ? crearSupabase() : crearDemo();
