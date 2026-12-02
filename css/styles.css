@@ -84,6 +84,12 @@ textarea { resize: vertical; }
 .chip.prov { background: var(--navy); color: #fff; }
 .chip.suave { background: #f2f4f7; color: #475467; }
 .chip.chat { background: #fff1d6; color: #8a5a00; }
+.chip.docu { background: #e5f3ea; color: #1d6b3a; }
+.act.doc { border-left: 4px solid #3fae6a; }
+.doc-drop { margin: 0 0 16px; padding: 22px 16px; background: var(--card); font-size: 1rem; }
+.doc-drop small { display: block; font-weight: 400; font-size: .8rem; margin-top: 4px; }
+.doc-link { color: var(--celeste); text-decoration: none; word-break: break-word; }
+.doc-link:hover { text-decoration: underline; }
 .badge { background: var(--ok); color: #fff; border-radius: 20px; font-size: .72rem; font-weight: 700; padding: 2px 7px; min-width: 20px; text-align: center; }
 
 /* Shell */
@@ -273,6 +279,7 @@ textarea { resize: vertical; }
   .side nav { display: flex; width: 100%; justify-content: space-around; }
   .nav-btn { flex-direction: column; gap: 2px; padding: 8px 4px; font-size: .68rem; position: relative; flex: 1; align-items: center; }
   .nav-btn .ni { font-size: 1.2rem; }
+  .nav-btn .nt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .62rem; }
   .nav-btn.activo { box-shadow: inset 0 3px 0 var(--sol); }
   .nav-btn .badge { position: absolute; top: 2px; right: 18%; }
   .main { padding: 16px 14px 40px; }
