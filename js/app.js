@@ -42,6 +42,13 @@
   const opt = (v, sel, txt) => `<option value="${esc(v)}" ${String(v) === String(sel ?? '') ? 'selected' : ''}>${esc(txt ?? v)}</option>`;
   const avatarHTML = (u, cls = '') => `<span class="avatar ${cls}" style="background:${colorDe(u.id)}">${esc(iniciales(u.nombre || u.email))}</span>`;
   const LOGO = '<span class="logo" aria-hidden="true">D</span>';
+  /* Logo oficial: versión azul marino para fondos claros y blanca para fondos oscuros */
+  const logoOficial = (cls, marca = false) => {
+    const f = marca ? 'logo-deva-marca' : 'logo-deva';
+    const alt = 'DEVA · Asociación de Deportes Electrónicos y Videojuegos de Argentina';
+    return `<img class="${cls} solo-claro" src="img/${f}-color.png" alt="${alt}"><img class="${cls} solo-oscuro" src="img/${f}-blanco.png" alt="${alt}">`;
+  };
+  const BRAND_LG = `<div class="brand-lg">${logoOficial('logo-lg')}<span>Portal de Referentes Provinciales</span></div>`;
 
   function tipoAdj(a) {
     const t = (a?.tipo || '').toLowerCase(), n = (a?.nombre || '').toLowerCase();
@@ -188,8 +195,8 @@
         <p class="links"><a href="#" data-modo="registro">Crear cuenta</a> · <a href="#" data-modo="recuperar">Olvidé mi contraseña</a></p></form>`;
     }
     $('#app').innerHTML = `<div class="login-wrap">${BTN_TEMA}<div class="login-card">
-      <div class="brand-lg">${LOGO}<div><b>DEVA</b><span>Portal de Referentes Provinciales</span></div></div>
-      <p class="login-sub">Espacio privado de trabajo de la Asociación Civil de Deportes Electrónicos y Videojuegos de Argentina.</p>
+      ${BRAND_LG}
+      <p class="login-sub">Espacio privado de trabajo para los referentes provinciales y la coordinación nacional.</p>
       ${cuerpo}</div></div>`;
     aplicarTema();
     $$('[data-u]').forEach(b => b.onclick = () => API.entrarComo(b.dataset.u));
@@ -215,7 +222,7 @@
 
   function renderPendiente() {
     $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
-      <div class="brand-lg">${LOGO}<div><b>DEVA</b><span>Portal de Referentes Provinciales</span></div></div>
+      ${BRAND_LG}
       <h2>Hola ${esc(S.yo.nombre || '')} 👋</h2>
       <p>Tu cuenta está <b>pendiente de aprobación</b>. La coordinación de DEVA tiene que asignarte tu provincia para que puedas cargar actividades y usar el chat.</p>
       <div class="acciones"><button class="btn" id="salir">Salir</button><button class="btn prim" id="re">Ya me aprobaron, reintentar</button></div>
@@ -242,7 +249,7 @@
   function renderShell() {
     $('#app').innerHTML = `<div class="shell">
       <aside class="side">
-        <div class="brand">${LOGO}<div class="flex1"><b>DEVA</b><span>${esAdmin() ? 'Coordinación nacional' : esc(provNombre(S.yo.provincia_id))}</span></div>${BTN_TEMA}</div>
+        <div class="brand"><div class="flex1"><img class="logo-side" src="img/logo-deva-marca-blanco.png" alt="DEVA"><span>${esAdmin() ? 'Coordinación nacional' : esc(provNombre(S.yo.provincia_id))}</span></div>${BTN_TEMA}</div>
         <nav>${NAV().map(([k, t, i]) => `<button class="nav-btn" data-ir="${k}"><span class="ni">${i}</span><span class="nt">${t}</span>${k === 'chat' ? '<span class="badge" id="badge-chat" hidden></span>' : ''}</button>`).join('')}</nav>
         <div class="side-user">${avatarHTML(S.yo)}<div class="su-txt"><b>${esc(S.yo.nombre || S.yo.email)}</b><span>${esAdmin() ? 'Administrador' : 'Referente'}</span></div>
           <button class="btn sm salir" id="salir" title="Cerrar sesión">Salir</button></div>
@@ -913,7 +920,7 @@
         ${fotos.length ? `<div class="ri-fotos">${fotos.map(x => `<img data-media="${mref(x)}" alt="">`).join('')}</div>` : ''}</div></div>`;
     };
     return `<div class="reporte-doc">
-      <div class="rep-head">${LOGO}<div><div class="rep-org">Asociación Civil de Deportes Electrónicos y Videojuegos de Argentina</div>
+      <div class="rep-head">${logoOficial('rep-logo')}<div><div class="rep-org">Portal de Referentes Provinciales</div>
         <h1>${esc(titulo)}</h1><div class="rep-per">Período: ${fFecha(f.desde)} al ${fFecha(f.hasta)}</div></div></div>
       <div class="rep-kpis"><div><b>${num(total)}</b><span>Actividades</span></div><div><b>${num(part)}</b><span>Participantes</span></div>
         <div><b>${porProv.size}</b><span>${f.provincia_id ? 'Provincia' : 'Provincias con actividad'}</span></div><div><b>${num(arch)}</b><span>Fotos y archivos</span></div></div>
