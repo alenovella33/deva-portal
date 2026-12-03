@@ -59,9 +59,9 @@
       },
       async entrar(email, clave) { ok(await c.auth.signInWithPassword({ email, password: clave })); },
       provinciasFijas: PROVINCIAS,
-      async registrar(nombre, email, clave, provincia_id) {
+      async registrar(nombre, email, clave, provincia_id, cargo) {
         const d = ok(await c.auth.signUp({ email, password: clave,
-          options: { data: { nombre, provincia_id: provincia_id ? String(provincia_id) : '' },
+          options: { data: { nombre, provincia_id: provincia_id ? String(provincia_id) : '', cargo: cargo || '' },
             emailRedirectTo: location.origin + location.pathname } }));
         return { confirmar: !d.session };
       },
@@ -194,13 +194,15 @@
     function puedeVerCanal(c) {
       const u = yo(); if (!u || u.rol === 'pendiente') return false;
       if (c === 'general') return true;
-      if (c.startsWith('prov_')) return u.rol === 'admin' || c === 'prov_' + u.provincia_id;
+      if (c.startsWith('prov_')) return u.rol === 'admin' || u.rol === 'directivo' || c === 'prov_' + u.provincia_id;
       if (c.startsWith('dm_')) return c.includes(u.id);
       return false;
     }
-    function puedeVerProv(pid) {
+    function puedeCargarProv(pid) {
       const u = yo(); return !!u && (u.rol === 'admin' || (u.rol === 'referente' && u.provincia_id === +pid));
     }
+    // la comisión directiva ve todo (solo lectura)
+    function puedeVerProv(pid) { const u = yo(); return puedeCargarProv(pid) || (!!u && u.rol === 'directivo'); }
     const pausa = (v) => new Promise(r => setTimeout(() => r(v), 40));
     const leer = (f) => new Promise((res, rej) => {
       if (f.size > 2.5e6) return rej(new Error(`"${f.name}" pesa más de 2,5 MB (límite solo del modo demo; en el portal real el límite es 50 MB).`));
@@ -220,9 +222,9 @@
       onAuth(cb) { authSubs.add(cb); },
       async entrar() { throw new Error('En modo demo elegí un usuario de la lista.'); },
       provinciasFijas: PROVINCIAS,
-      async registrar(nombre, email, clave, provincia_id) {
+      async registrar(nombre, email, clave, provincia_id, cargo) {
         const p = { id: 'u-' + uid().slice(0, 8), email, nombre, rol: 'pendiente', provincia_id: null,
-          provincia_pedida: provincia_id ? +provincia_id : null, creado: new Date().toISOString() };
+          provincia_pedida: provincia_id ? +provincia_id : null, cargo: cargo || null, creado: new Date().toISOString() };
         db.perfiles.push(p); guardar(); sessionStorage.setItem(SK, p.id); avisarAuth('SIGNED_IN', p.id);
         return { confirmar: false };
       },
@@ -247,7 +249,7 @@
           && (!provincia_id || a.provincia_id === +provincia_id)).sort(porFechaDesc));
       },
       async guardarActividad(act, nuevos = [], quitados = []) {
-        if (!puedeVerProv(act.provincia_id)) throw new Error('No tenés permiso para cargar en esa provincia.');
+        if (!puedeCargarProv(act.provincia_id)) throw new Error('No tenés permiso para cargar en esa provincia.');
         const adj = (act.adjuntos || []).filter(a => !quitados.some(q => q.path === a.path));
         for (const f of nuevos) adj.push(await leer(f));
         const ahora = new Date().toISOString();
@@ -266,7 +268,7 @@
           && (!provincia_id || d.provincia_id === +provincia_id)).sort(porFechaDesc));
       },
       async guardarDocumento(doc, nuevos = [], quitados = [], progreso) {
-        if (!puedeVerProv(doc.provincia_id)) throw new Error('No tenés permiso para cargar en esa provincia.');
+        if (!puedeCargarProv(doc.provincia_id)) throw new Error('No tenés permiso para cargar en esa provincia.');
         const arch = (doc.archivos || []).filter(a => !quitados.some(q => q.path === a.path));
         for (let i = 0; i < nuevos.length; i++) { progreso && progreso(i + 1, nuevos.length); arch.push(await leer(nuevos[i])); }
         const ahora = new Date().toISOString();
@@ -324,7 +326,8 @@
       P('u-lpampa', 'Referente La Pampa', 'lapampa@demo.deva', 'referente', 11),
       P('u-mza', 'Referente Mendoza', 'mendoza@demo.deva', 'referente', 13),
       P('u-sfe', 'Referente Santa Fe', 'santafe@demo.deva', 'referente', 21),
-      P('u-nuevo', 'Persona nueva (pendiente)', 'nueva@demo.deva', 'pendiente', null)
+      P('u-nuevo', 'Persona nueva (pendiente)', 'nueva@demo.deva', 'pendiente', null),
+      { ...P('u-pres', 'Presidencia DEVA', 'presidencia@demo.deva', 'directivo', null), cargo: 'Presidente' }
     ];
     const A = (prov, mes, dia, titulo, tipo, disciplina, modalidad, lugar, participantes, descripcion, logros, autor) => ({
       id: uid(), provincia_id: prov, fecha: `${y}-${pad(mes)}-${pad(dia)}`, titulo, tipo, disciplina, modalidad, lugar,

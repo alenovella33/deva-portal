@@ -36,6 +36,11 @@
   const perfil = (id) => S.perfiles.find(p => p.id === id);
   const nombreDe = (id) => perfil(id)?.nombre || perfil(id)?.email || 'Usuario';
   const esAdmin = () => S.yo?.rol === 'admin';
+  const esDirectivo = () => S.yo?.rol === 'directivo';
+  const veTodo = () => esAdmin() || esDirectivo();         // vista nacional (todas las provincias)
+  const puedeCargar = () => esAdmin() || S.yo?.rol === 'referente';
+  const rolTxt = (u) => u?.rol === 'admin' ? 'Administrador' : u?.rol === 'directivo' ? (u.cargo || 'Comisión directiva')
+    : u?.rol === 'pendiente' ? 'Sin aprobar' : 'Referente';
   const iniciales = (n) => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   function colorDe(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 55% 42%)`; }
   const linkify = (t) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\n/g, '<br>');
@@ -165,7 +170,7 @@
       S.unsub = API.suscribir(onMensajeRT);
       S.canal = null;
       renderShell();
-      ir(esAdmin() ? 'diario' : 'actividades');
+      ir(esAdmin() ? 'diario' : esDirectivo() ? 'chat' : 'actividades');
     } catch (e) {
       console.error(e);
       $('#app').innerHTML = `<div class="login-wrap"><div class="login-card"><h2>No se pudo conectar</h2><p class="error">${esc(errMsg(e))}</p><button class="btn prim" onclick="location.reload()">Reintentar</button></div></div>`;
@@ -180,16 +185,17 @@
       const us = API.usuariosDemo();
       cuerpo = `<div class="aviso">🧪 <b>Modo demostración.</b> Los datos quedan solo en este navegador. Para usarlo con los referentes reales hay que conectar Supabase (ver <code>LEEME.md</code>).</div>
         <p class="mini">Entrá como:</p>
-        <div class="demo-users">${us.map(u => `<button class="demo-u" data-u="${esc(u.id)}">${avatarHTML(u)}<span><b>${esc(u.nombre)}</b><small>${u.rol === 'admin' ? 'Administrador' : u.rol === 'pendiente' ? 'Sin aprobar' : 'Referente'}</small></span></button>`).join('')}</div>
+        <div class="demo-users">${us.map(u => `<button class="demo-u" data-u="${esc(u.id)}">${avatarHTML(u)}<span><b>${esc(u.nombre)}</b><small>${esc(rolTxt(u))}</small></span></button>`).join('')}</div>
         <p class="mini">Tip: abrí otra pestaña, entrá con otro usuario y probá el chat en vivo.</p>`;
     } else if (modo === 'registro') {
       cuerpo = `<form id="flog" class="form">
         <label>Nombre y apellido<input name="nombre" required autocomplete="name"></label>
         <label>Mail<input name="email" type="email" required autocomplete="email"></label>
-        <label>Provincia que representás<select name="provincia" required><option value="">Elegí tu provincia…</option>${API.provinciasFijas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label>
+        <label>Provincia que representás<select name="provincia" required><option value="">Elegí tu provincia…</option>${API.provinciasFijas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}<option value="0">No represento a una provincia (comisión directiva / otro)</option></select></label>
+        <label id="lcargo" hidden>Cargo o función en DEVA<input name="cargo" maxlength="80" placeholder="Ej.: Presidente, Secretaria, Vocal"></label>
         <label>Contraseña<input name="clave" type="password" required minlength="8" autocomplete="new-password"><small>Mínimo 8 caracteres.</small></label>
         <button class="btn prim ancho">Pedir acceso</button>
-        <p class="mini">La coordinación de DEVA revisa tu pedido y te habilita para tu provincia.</p>
+        <p class="mini">La coordinación de DEVA revisa tu pedido y te habilita.</p>
         <p class="links"><a href="#" data-modo="entrar">Ya tengo cuenta</a></p></form>`;
     } else if (modo === 'recuperar') {
       cuerpo = `<form id="flog" class="form">
@@ -211,13 +217,19 @@
     $$('[data-u]').forEach(b => b.onclick = () => API.entrarComo(b.dataset.u));
     $$('[data-modo]').forEach(a => a.onclick = (e) => { e.preventDefault(); renderLogin(a.dataset.modo); });
     const f = $('#flog');
+    const selP = $('[name=provincia]', f || document);
+    if (f && selP) selP.onchange = () => {
+      const sinProv = selP.value === '0';
+      $('#lcargo').hidden = !sinProv; $('[name=cargo]', f).required = sinProv;
+    };
     if (f) f.onsubmit = async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f)); const b = $('button', f);
       b.disabled = true;
       try {
         if (modo === 'registro') {
-          const r = await API.registrar(d.nombre.trim(), d.email.trim(), d.clave, +d.provincia);
+          const sinProv = d.provincia === '0';
+          const r = await API.registrar(d.nombre.trim(), d.email.trim(), d.clave, sinProv ? null : +d.provincia, sinProv ? (d.cargo || '').trim() : '');
           if (r.confirmar) { f.innerHTML = '<div class="aviso ok">✅ Pedido enviado. Te mandamos un mail para confirmar tu cuenta; confirmala y esperá el OK de la coordinación de DEVA.</div>'; }
         } else if (modo === 'recuperar') {
           await API.recuperar(d.email.trim());
@@ -233,7 +245,7 @@
     $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
       ${BRAND_LG}
       <h2>Hola ${esc(S.yo.nombre || '')} 👋</h2>
-      <p>Tu cuenta está <b>pendiente de aprobación</b>${(() => { const p = API.provinciasFijas.find(x => x.id === S.yo.provincia_pedida); return p ? ` como referente de <b>${esc(p.nombre)}</b>` : ''; })()}. Cuando la coordinación de DEVA te dé el OK vas a poder cargar actividades y usar el chat.</p>
+      <p>Tu cuenta está <b>pendiente de aprobación</b>${(() => { const p = API.provinciasFijas.find(x => x.id === S.yo.provincia_pedida); return p ? ` como referente de <b>${esc(p.nombre)}</b>` : S.yo.cargo ? ` como <b>${esc(S.yo.cargo)}</b>` : ''; })()}. Cuando la coordinación de DEVA te dé el OK vas a poder ${S.yo.provincia_pedida || !S.yo.cargo ? 'cargar actividades y usar el chat' : 'usar el chat y ver lo que cargan las provincias'}.</p>
       <div class="acciones"><button class="btn" id="salir">Salir</button><button class="btn prim" id="re">Ya me aprobaron, reintentar</button></div>
     </div></div>`;
     $('#salir').onclick = () => API.salir();
@@ -253,14 +265,16 @@
   /* ================================ SHELL ================================ */
   const NAV = () => esAdmin()
     ? [['diario', 'Diario', '📔'], ['actividades', 'Actividades', '🗂️'], ['documentos', 'Documentos', '📁'], ['chat', 'Chat', '💬'], ['reporte', 'Reporte', '📄'], ['usuarios', 'Usuarios', '👥'], ['perfil', 'Mi perfil', '⚙️']]
+    : esDirectivo()
+    ? [['chat', 'Chat', '💬'], ['diario', 'Diario', '📔'], ['actividades', 'Actividades', '🗂️'], ['documentos', 'Documentos', '📁'], ['reporte', 'Reporte', '📄'], ['perfil', 'Mi perfil', '⚙️']]
     : [['actividades', 'Mi provincia', '🗂️'], ['documentos', 'Documentos', '📁'], ['chat', 'Chat', '💬'], ['diario', 'Diario', '📔'], ['reporte', 'Reporte', '📄'], ['perfil', 'Mi perfil', '⚙️']];
 
   function renderShell() {
     $('#app').innerHTML = `<div class="shell">
       <aside class="side">
-        <div class="brand"><div class="flex1"><img class="logo-side" src="img/logo-deva-marca-blanco.png" alt="DEVA"><span>${esAdmin() ? 'Coordinación nacional' : esc(provNombre(S.yo.provincia_id))}</span></div>${BTN_TEMA}</div>
+        <div class="brand"><div class="flex1"><img class="logo-side" src="img/logo-deva-marca-blanco.png" alt="DEVA"><span>${esAdmin() ? 'Coordinación nacional' : esDirectivo() ? 'Comisión directiva' : esc(provNombre(S.yo.provincia_id))}</span></div>${BTN_TEMA}</div>
         <nav>${NAV().map(([k, t, i]) => `<button class="nav-btn" data-ir="${k}"><span class="ni">${i}</span><span class="nt">${t}</span>${k === 'chat' ? '<span class="badge" id="badge-chat" hidden></span>' : ''}</button>`).join('')}</nav>
-        <div class="side-user">${avatarHTML(S.yo)}<div class="su-txt"><b>${esc(S.yo.nombre || S.yo.email)}</b><span>${esAdmin() ? 'Administrador' : 'Referente'}</span></div>
+        <div class="side-user">${avatarHTML(S.yo)}<div class="su-txt"><b>${esc(S.yo.nombre || S.yo.email)}</b><span>${esc(rolTxt(S.yo))}</span></div>
           <button class="btn sm salir" id="salir" title="Cerrar sesión">Salir</button></div>
         ${API.modo === 'demo' ? '<div class="demo-tag">MODO DEMO</div>' : ''}
       </aside>
@@ -335,10 +349,11 @@
   VISTAS.actividades = async (main) => {
     const f = S.filtros.act || (S.filtros.act = { desde: `${anio()}-01-01`, hasta: `${anio()}-12-31`, provincia_id: '', q: '' });
     main.innerHTML = `<header class="vh"><div>
-        <h1>${esAdmin() ? 'Actividades de las provincias' : 'Mi provincia · ' + esc(provNombre(S.yo.provincia_id))}</h1>
-        <p class="sub">Cargá cada cosa que hacen durante el año: torneos, charlas, reuniones, fotos, notas de prensa. Todo queda guardado para el reporte anual.${esAdmin() ? '' : ' ¿Ya tienen un informe armado, fotos o planillas? Subilos en <a href="#" id="ir-docs">📁 Documentos</a>.'}</p></div>
-        <button class="btn prim" id="nueva">＋ Cargar actividad</button></header>
-      <div class="filtros">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id) : ''}<input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}"></div>
+        <h1>${veTodo() ? 'Actividades de las provincias' : 'Mi provincia · ' + esc(provNombre(S.yo.provincia_id))}</h1>
+        <p class="sub">${esDirectivo() ? 'Todo lo que cargan las provincias durante el año: torneos, charlas, reuniones, fotos, notas de prensa.'
+          : `Cargá cada cosa que hacen durante el año: torneos, charlas, reuniones, fotos, notas de prensa. Todo queda guardado para el reporte anual.${esAdmin() ? '' : ' ¿Ya tienen un informe armado, fotos o planillas? Subilos en <a href="#" id="ir-docs">📁 Documentos</a>.'}`}</p></div>
+        ${puedeCargar() ? '<button class="btn prim" id="nueva">＋ Cargar actividad</button>' : ''}</header>
+      <div class="filtros">${filtroFechas(f)}${veTodo() ? selProv(f.provincia_id) : ''}<input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}"></div>
       <div id="stats" class="stats"></div><div id="lista" class="lista"></div>`;
     let datos = [];
     const pintar = () => {
@@ -346,9 +361,9 @@
       const part = vis.reduce((s, a) => s + (+a.participantes || 0), 0);
       const arch = vis.reduce((s, a) => s + (a.adjuntos?.length || 0), 0);
       const provs = new Set(vis.map(a => a.provincia_id)).size;
-      $('#stats').innerHTML = `<div class="kpi"><b>${num(vis.length)}</b><span>actividades</span></div><div class="kpi"><b>${num(part)}</b><span>participantes</span></div><div class="kpi"><b>${num(arch)}</b><span>fotos y archivos</span></div>${esAdmin() ? `<div class="kpi"><b>${provs}</b><span>provincias activas</span></div>` : ''}`;
+      $('#stats').innerHTML = `<div class="kpi"><b>${num(vis.length)}</b><span>actividades</span></div><div class="kpi"><b>${num(part)}</b><span>participantes</span></div><div class="kpi"><b>${num(arch)}</b><span>fotos y archivos</span></div>${veTodo() ? `<div class="kpi"><b>${provs}</b><span>provincias activas</span></div>` : ''}`;
       $('#lista').innerHTML = vis.length ? vis.map(a => tarjetaActividad(a)).join('')
-        : `<div class="vacio-box"><p>No hay actividades en este período.</p><button class="btn prim" id="nueva2">＋ Cargar la primera</button></div>`;
+        : `<div class="vacio-box"><p>No hay actividades en este período.</p>${puedeCargar() ? '<button class="btn prim" id="nueva2">＋ Cargar la primera</button>' : ''}</div>`;
       $('#nueva2')?.addEventListener('click', () => formActividad(null, cargar));
       hidratar($('#lista'));
     };
@@ -358,7 +373,7 @@
       pintar();
     };
     enlazarFiltros(main, f, (k) => (k === 'q' ? pintar() : cargar()));
-    $('#nueva').onclick = () => formActividad(null, cargar);
+    $('#nueva')?.addEventListener('click', () => formActividad(null, cargar));
     $('#ir-docs')?.addEventListener('click', (e) => { e.preventDefault(); ir('documentos'); });
     $('#lista').addEventListener('click', async (e) => {
       const ed = e.target.closest('[data-editar]'), bo = e.target.closest('[data-borrar]');
@@ -453,13 +468,13 @@
   VISTAS.documentos = async (main) => {
     const f = S.filtros.doc || (S.filtros.doc = { desde: `${anio()}-01-01`, hasta: `${anio()}-12-31`, provincia_id: '', categoria: '', q: '' });
     main.innerHTML = `<header class="vh"><div>
-        <h1>${esAdmin() ? 'Documentos de las provincias' : 'Documentos · ' + esc(provNombre(S.yo.provincia_id))}</h1>
-        <p class="sub">${esAdmin()
+        <h1>${veTodo() ? 'Documentos de las provincias' : 'Documentos · ' + esc(provNombre(S.yo.provincia_id))}</h1>
+        <p class="sub">${veTodo()
           ? 'Informes, presentaciones, planillas, fotos y notas que subieron las provincias. Usalos como insumo para el reporte nacional.'
           : 'Subí lo que ya tengan armado: informes, presentaciones, planillas, fotos, notas de prensa. La coordinación lo usa para el reporte nacional.'}</p></div>
-        <button class="btn prim" id="nuevo">＋ Subir documentos</button></header>
-      <label class="drop doc-drop" id="zona">📥 <b>Arrastrá acá tus archivos</b> o tocá para elegirlos<small>PDF, Word, Excel, PowerPoint, fotos, videos… hasta 50 MB cada uno</small><input type="file" multiple id="zfiles" hidden></label>
-      <div class="filtros">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id) : ''}
+        ${puedeCargar() ? '<button class="btn prim" id="nuevo">＋ Subir documentos</button>' : ''}</header>
+      ${puedeCargar() ? '<label class="drop doc-drop" id="zona">📥 <b>Arrastrá acá tus archivos</b> o tocá para elegirlos<small>PDF, Word, Excel, PowerPoint, fotos, videos… hasta 50 MB cada uno</small><input type="file" multiple id="zfiles" hidden></label>' : ''}
+      <div class="filtros">${filtroFechas(f)}${veTodo() ? selProv(f.provincia_id) : ''}
         <select data-f="categoria">${opt('', f.categoria, 'Todas las categorías')}${CATEGORIAS.map(c => opt(c, f.categoria)).join('')}</select>
         <input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}"></div>
       <div id="stats" class="stats"></div><div id="lista" class="lista"></div>`;
@@ -468,7 +483,7 @@
       const vis = datos.filter(d => (!f.categoria || d.categoria === f.categoria) && coincideDoc(d, f.q));
       const arch = vis.reduce((s, d) => s + (d.archivos?.length || 0), 0);
       const inf = vis.filter(d => d.categoria === CATEGORIAS[0]).length;
-      $('#stats').innerHTML = `<div class="kpi"><b>${num(vis.length)}</b><span>documentos</span></div><div class="kpi"><b>${num(arch)}</b><span>archivos</span></div><div class="kpi"><b>${num(inf)}</b><span>informes provinciales</span></div>${esAdmin() ? `<div class="kpi"><b>${new Set(vis.map(d => d.provincia_id)).size}</b><span>provincias que aportaron</span></div>` : ''}`;
+      $('#stats').innerHTML = `<div class="kpi"><b>${num(vis.length)}</b><span>documentos</span></div><div class="kpi"><b>${num(arch)}</b><span>archivos</span></div><div class="kpi"><b>${num(inf)}</b><span>informes provinciales</span></div>${veTodo() ? `<div class="kpi"><b>${new Set(vis.map(d => d.provincia_id)).size}</b><span>provincias que aportaron</span></div>` : ''}`;
       $('#lista').innerHTML = vis.length ? vis.map(d => tarjetaDocumento(d)).join('')
         : `<div class="vacio-box"><p>No hay documentos en este período.</p></div>`;
       hidratar($('#lista'));
@@ -479,12 +494,14 @@
       pintar();
     };
     enlazarFiltros(main, f, (k) => (['q', 'categoria'].includes(k) ? pintar() : cargar()));
-    $('#nuevo').onclick = () => formDocumento(null, cargar);
-    const zona = $('#zona');
-    $('#zfiles').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) formDocumento(null, cargar, fs); };
-    zona.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('sobre'); });
-    zona.addEventListener('dragleave', () => zona.classList.remove('sobre'));
-    zona.addEventListener('drop', (e) => { e.preventDefault(); zona.classList.remove('sobre'); if (e.dataTransfer.files.length) formDocumento(null, cargar, [...e.dataTransfer.files]); });
+    if (puedeCargar()) {
+      $('#nuevo').onclick = () => formDocumento(null, cargar);
+      const zona = $('#zona');
+      $('#zfiles').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) formDocumento(null, cargar, fs); };
+      zona.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('sobre'); });
+      zona.addEventListener('dragleave', () => zona.classList.remove('sobre'));
+      zona.addEventListener('drop', (e) => { e.preventDefault(); zona.classList.remove('sobre'); if (e.dataTransfer.files.length) formDocumento(null, cargar, [...e.dataTransfer.files]); });
+    }
     $('#lista').addEventListener('click', async (e) => {
       const ed = e.target.closest('[data-editar]'), bo = e.target.closest('[data-borrar]');
       if (ed) formDocumento(datos.find(d => d.id === ed.dataset.editar), cargar);
@@ -561,14 +578,14 @@
 
   /* ================================= CHAT ================================= */
   function canalesDisponibles() {
-    const grupos = [{ id: 'general', nombre: 'General', sub: 'Todos los referentes y la coordinación', icono: '🌎' }];
-    const provs = esAdmin()
+    const grupos = [{ id: 'general', nombre: 'General', sub: 'Referentes, comisión directiva y coordinación', icono: '🌎' }];
+    const provs = veTodo()
       ? S.provincias.filter(p => S.perfiles.some(u => u.provincia_id === p.id && u.rol === 'referente'))
       : S.provincias.filter(p => p.id === S.yo.provincia_id);
-    provs.forEach(p => grupos.push({ id: 'prov_' + p.id, nombre: p.nombre, sub: esAdmin() ? 'Grupo provincial · ' + p.region : 'Tu provincia + coordinación', icono: '📍' }));
+    provs.forEach(p => grupos.push({ id: 'prov_' + p.id, nombre: p.nombre, sub: veTodo() ? 'Grupo provincial · ' + p.region : 'Tu provincia + coordinación', icono: '📍' }));
     const directos = S.perfiles.filter(u => u.id !== S.yo.id && u.rol !== 'pendiente').map(u => ({
       id: API.canalDM(S.yo.id, u.id), nombre: u.nombre || u.email,
-      sub: u.rol === 'admin' ? 'Coordinación DEVA' : 'Referente · ' + provNombre(u.provincia_id), persona: u
+      sub: u.rol === 'admin' ? 'Coordinación DEVA' : u.rol === 'directivo' ? (u.cargo || 'Comisión directiva') : 'Referente · ' + provNombre(u.provincia_id), persona: u
     }));
     return { grupos, directos };
   }
@@ -599,7 +616,7 @@
     main.innerHTML = `<div class="chat"><div class="chat-lista" id="clista"></div>
       <section class="chat-conv" id="cconv"><div class="vacio-box">Elegí una conversación</div></section></div>`;
     renderListaCanales();
-    const ini = opts.canal || S.canal || (esAdmin() ? 'general' : 'prov_' + S.yo.provincia_id);
+    const ini = opts.canal || S.canal || (veTodo() ? 'general' : 'prov_' + S.yo.provincia_id);
     if (window.innerWidth > 760 || opts.canal) await abrirCanal(ini);
   };
 
@@ -613,7 +630,8 @@
     const mio = m.autor_id === S.yo.id;
     const conAutor = !mio && !m.canal.startsWith('dm_');
     const autor = perfil(m.autor_id);
-    const tag = autor && autor.rol === 'referente' && m.canal === 'general' ? ` <span class="mprov">· ${esc(provNombre(autor.provincia_id))}</span>` : autor?.rol === 'admin' ? ' <span class="mprov">· Coordinación</span>' : '';
+    const tag = autor && autor.rol === 'referente' && m.canal === 'general' ? ` <span class="mprov">· ${esc(provNombre(autor.provincia_id))}</span>` : autor?.rol === 'admin' ? ' <span class="mprov">· Coordinación</span>'
+      : autor?.rol === 'directivo' ? ` <span class="mprov">· ${esc(autor.cargo || 'Comisión directiva')}</span>` : '';
     return `<div class="msg ${mio ? 'mio' : ''}" data-id="${esc(m.id)}" data-dia="${diaDe(m.creado)}">
       <div class="burbuja ${m.adjunto && !m.texto && tipoAdj(m.adjunto) === 'img' ? 'solo-img' : ''}">
         ${conAutor ? `<div class="mautor" style="color:${colorDe(m.autor_id)}">${esc(nombreDe(m.autor_id))}${tag}</div>` : ''}
@@ -814,9 +832,9 @@
   VISTAS.diario = async (main) => {
     const f = S.filtros.diario || (S.filtros.diario = { desde: `${anio()}-01-01`, hasta: hoyISO(), provincia_id: '', tipo: '', chat: true, q: '' });
     main.innerHTML = `<header class="vh"><div><h1>Diario</h1>
-        <p class="sub">${esAdmin() ? 'Todo lo que cargan y suben las provincias, y lo que guardaste del chat, día por día.' : 'Lo que cargó y subió tu provincia, día por día.'}</p></div>
+        <p class="sub">${veTodo() ? 'Todo lo que cargan y suben las provincias, y lo que se guardó del chat, día por día.' : 'Lo que cargó y subió tu provincia, día por día.'}</p></div>
         <button class="btn prim" id="arep">📄 Armar reporte de este período</button></header>
-      <div class="filtros">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id) : ''}
+      <div class="filtros">${filtroFechas(f)}${veTodo() ? selProv(f.provincia_id) : ''}
         <select data-f="tipo">${opt('', f.tipo, 'Todos los tipos')}${TIPOS.map(t => opt(t, f.tipo)).join('')}</select>
         <input type="search" data-f="q" placeholder="Buscar…" value="${esc(f.q)}">
         <label class="chk"><input type="checkbox" data-f="chat" ${f.chat ? 'checked' : ''}> Incluir 📌 del chat</label></div>
@@ -835,7 +853,7 @@
         ...M.map(m => ({ dia: diaDe(m.creado), t: m.creado, html: tarjetaMensaje(m) }))]
         .sort((x, y) => y.dia.localeCompare(x.dia) || String(y.t).localeCompare(String(x.t)));
       const part = A.reduce((s, a) => s + (+a.participantes || 0), 0);
-      $('#stats').innerHTML = `<div class="kpi"><b>${num(A.length)}</b><span>actividades</span></div><div class="kpi"><b>${num(part)}</b><span>participantes</span></div>${esAdmin() ? `<div class="kpi"><b>${new Set(A.map(a => a.provincia_id)).size}</b><span>provincias</span></div>` : ''}<div class="kpi"><b>${num(DO.length)}</b><span>📁 documentos</span></div><div class="kpi"><b>${num(M.length)}</b><span>📌 del chat</span></div>`;
+      $('#stats').innerHTML = `<div class="kpi"><b>${num(A.length)}</b><span>actividades</span></div><div class="kpi"><b>${num(part)}</b><span>participantes</span></div>${veTodo() ? `<div class="kpi"><b>${new Set(A.map(a => a.provincia_id)).size}</b><span>provincias</span></div>` : ''}<div class="kpi"><b>${num(DO.length)}</b><span>📁 documentos</span></div><div class="kpi"><b>${num(M.length)}</b><span>📌 del chat</span></div>`;
       if (!items.length) { $('#diario').innerHTML = '<div class="vacio-box">No hay registros en este período.</div>'; return; }
       let html = '', mesAct = '', diaAct = '';
       for (const it of items) {
@@ -862,7 +880,7 @@
       pintar();
     };
     enlazarFiltros(main, f, (k) => (['q', 'tipo', 'chat'].includes(k) ? pintar() : cargar()));
-    $('#arep').onclick = () => { S.filtros.rep = { ...(S.filtros.rep || {}), desde: f.desde, hasta: f.hasta, provincia_id: esAdmin() ? f.provincia_id : S.yo.provincia_id, fotos: true, chat: f.chat }; ir('reporte', { auto: true }); };
+    $('#arep').onclick = () => { S.filtros.rep = { ...(S.filtros.rep || {}), desde: f.desde, hasta: f.hasta, provincia_id: veTodo() ? f.provincia_id : S.yo.provincia_id, fotos: true, chat: f.chat }; ir('reporte', { auto: true }); };
     await cargar();
   };
   function tarjetaMensaje(m) {
@@ -875,11 +893,11 @@
 
   /* ================================ REPORTE ================================ */
   VISTAS.reporte = async (main) => {
-    const f = S.filtros.rep || (S.filtros.rep = { desde: `${anio()}-01-01`, hasta: hoyISO(), provincia_id: esAdmin() ? '' : S.yo.provincia_id, fotos: true, chat: false });
-    if (!esAdmin()) f.provincia_id = S.yo.provincia_id;
+    const f = S.filtros.rep || (S.filtros.rep = { desde: `${anio()}-01-01`, hasta: hoyISO(), provincia_id: veTodo() ? '' : S.yo.provincia_id, fotos: true, chat: false });
+    if (!veTodo()) f.provincia_id = S.yo.provincia_id;
     main.innerHTML = `<header class="vh no-print"><div><h1>Reporte</h1>
         <p class="sub">Elegí el período y generá el informe. Se puede guardar como PDF o descargar para Excel.</p></div></header>
-      <div class="filtros no-print">${filtroFechas(f)}${esAdmin() ? selProv(f.provincia_id, 'Todas las provincias') : ''}
+      <div class="filtros no-print">${filtroFechas(f)}${veTodo() ? selProv(f.provincia_id, 'Todas las provincias') : ''}
         <label class="chk"><input type="checkbox" data-f="fotos" ${f.fotos ? 'checked' : ''}> Incluir fotos</label>
         <label class="chk"><input type="checkbox" data-f="chat" ${f.chat ? 'checked' : ''}> Incluir 📌 del chat</label>
         <label class="chk"><input type="checkbox" data-f="docs" ${f.docs !== false ? 'checked' : ''}> Incluir 📁 documentos</label>
@@ -975,19 +993,24 @@
     const sin = S.provincias.filter(p => !cubiertas.has(p.id));
     const pend = us.filter(u => u.rol === 'pendiente').length;
     main.innerHTML = `<header class="vh"><div><h1>Usuarios y permisos</h1>
-        <p class="sub">Para sumar a un referente: pasale el link de registro, que se registre con su mail y acá le asignás <b>Referente</b> y su provincia. Solo va a ver lo de su provincia.</p></div>
+        <p class="sub">Para sumar a alguien: pasale el link de registro y, cuando se registre, dale el OK acá.
+          <b>Referente provincial</b>: ve y carga solo lo de su provincia. <b>Comisión directiva</b> (presidente, integrantes): participa de todos los chats y ve lo de todas las provincias, sin cargar ni editar.</p></div>
         <button class="btn" id="copiar-reg" title="${esc(LINK_REGISTRO)}">🔗 Copiar link de registro</button></header>
       ${pend ? `<div class="aviso">⏳ Hay <b>${pend}</b> ${pend === 1 ? 'persona esperando' : 'personas esperando'} aprobación.</div>` : ''}
-      <div class="tabla-wrap"><table class="tabla usuarios"><thead><tr><th>Persona</th><th>Mail</th><th>Rol</th><th>Provincia</th><th></th></tr></thead><tbody>
+      <div class="tabla-wrap"><table class="tabla usuarios"><thead><tr><th>Persona</th><th>Mail</th><th>Rol</th><th>Provincia / cargo</th><th></th></tr></thead><tbody>
       ${us.map(u => {
-        // pedido nuevo: viene con la provincia que eligió al registrarse, listo para dar el OK
-        const pide = u.rol === 'pendiente' && u.provincia_pedida ? S.provincias.find(p => p.id === u.provincia_pedida) : null;
-        const rolSel = pide ? 'referente' : u.rol, provSel = pide ? pide.id : u.provincia_id;
-        return `<tr data-u="${esc(u.id)}" class="${u.rol === 'pendiente' ? 'pend' : ''}">
-        <td><div class="persona">${avatarHTML(u)}<span><b>${esc(u.nombre || '(sin nombre)')}</b>${pide ? `<br><small class="pide">📍 Pide ser referente de ${esc(pide.nombre)}</small>` : ''}</span></div></td><td>${esc(u.email || '')}</td>
-        <td><select name="rol" ${u.id === S.yo.id ? 'disabled title="No podés cambiar tu propio rol"' : ''}>${opt('pendiente', rolSel, 'Pendiente / sin acceso')}${opt('referente', rolSel, 'Referente provincial')}${opt('admin', rolSel, 'Administrador')}</select></td>
-        <td><select name="provincia_id">${opt('', provSel, '—')}${S.provincias.map(p => opt(p.id, provSel, p.nombre)).join('')}</select></td>
-        <td><button class="btn sm prim" data-guardar>${pide ? '✔ Dar el OK' : 'Guardar'}</button></td></tr>`;
+        // pedido nuevo: viene con lo que eligió al registrarse (provincia, o cargo si no representa a una), listo para dar el OK
+        const pend1 = u.rol === 'pendiente';
+        const pide = pend1 && u.provincia_pedida ? S.provincias.find(p => p.id === u.provincia_pedida) : null;
+        const pideDir = pend1 && !pide && !!u.cargo;
+        const rolSel = pide ? 'referente' : pideDir ? 'directivo' : u.rol, provSel = pide ? pide.id : u.provincia_id;
+        const aviso = pide ? `📍 Pide ser referente de ${esc(pide.nombre)}` : pideDir ? `🏛️ Pide acceso como ${esc(u.cargo)}` : '';
+        return `<tr data-u="${esc(u.id)}" class="${pend1 ? 'pend' : ''}">
+        <td><div class="persona">${avatarHTML(u)}<span><b>${esc(u.nombre || '(sin nombre)')}</b>${aviso ? `<br><small class="pide">${aviso}</small>` : ''}</span></div></td><td>${esc(u.email || '')}</td>
+        <td><select name="rol" ${u.id === S.yo.id ? 'disabled title="No podés cambiar tu propio rol"' : ''}>${opt('pendiente', rolSel, 'Pendiente / sin acceso')}${opt('referente', rolSel, 'Referente provincial')}${opt('directivo', rolSel, 'Comisión directiva')}${opt('admin', rolSel, 'Administrador')}</select></td>
+        <td class="prov-cargo"><select name="provincia_id">${opt('', provSel, '—')}${S.provincias.map(p => opt(p.id, provSel, p.nombre)).join('')}</select>
+          <input name="cargo" maxlength="80" placeholder="Cargo (ej.: Presidente)" value="${esc(u.cargo || '')}"></td>
+        <td><button class="btn sm prim" data-guardar>${pide || pideDir ? '✔ Dar el OK' : 'Guardar'}</button></td></tr>`;
       }).join('')}</tbody></table></div>
       <h2 class="h2">Provincias sin referente (${sin.length})</h2>
       <p class="chips-wrap">${sin.map(p => `<span class="chip suave">${esc(p.nombre)}</span>`).join(' ') || '¡Las 24 jurisdicciones tienen referente! 🎉'}</p>`;
@@ -998,10 +1021,13 @@
     $$('[data-guardar]', main).forEach(b => b.onclick = async () => {
       const tr = b.closest('tr'); const id = tr.dataset.u;
       const rol = $('[name=rol]', tr).value, prov = $('[name=provincia_id]', tr).value;
+      const cargo = $('[name=cargo]', tr).value.trim();
       if (rol === 'referente' && !prov) return toast('Un referente necesita una provincia', 'error');
       b.disabled = true;
       try {
-        const patch = { provincia_id: prov ? +prov : null }; if (id !== S.yo.id) patch.rol = rol;
+        // la comisión directiva no queda atada a una provincia
+        const patch = { provincia_id: prov && rol !== 'directivo' ? +prov : null, cargo: cargo || null };
+        if (id !== S.yo.id) patch.rol = rol;
         await API.actualizarPerfil(id, patch); toast('Permisos actualizados ✔'); ir('usuarios');
       } catch (err) { toast(errMsg(err), 'error'); b.disabled = false; }
     });
@@ -1013,7 +1039,7 @@
       <div class="card"><form class="form" id="fp">
         <label>Nombre y apellido<input name="nombre" value="${esc(S.yo.nombre)}" required maxlength="80"></label>
         <label>Mail<input value="${esc(S.yo.email || '')}" disabled></label>
-        <label>Rol<input value="${esAdmin() ? 'Administrador' : 'Referente · ' + esc(provNombre(S.yo.provincia_id))}" disabled></label>
+        <label>Rol<input value="${S.yo.rol === 'referente' ? 'Referente · ' + esc(provNombre(S.yo.provincia_id)) : esDirectivo() ? 'Comisión directiva' + (S.yo.cargo ? ' · ' + esc(S.yo.cargo) : '') : esc(rolTxt(S.yo))}" disabled></label>
         <div class="acciones"><button class="btn prim">Guardar</button></div></form></div>
       <div class="card"><h2>Apariencia</h2><div class="tema-opc" role="radiogroup">
         ${[['claro', '☀️', 'Claro'], ['oscuro', '🌙', 'Oscuro'], ['auto', '💻', 'Como el dispositivo']].map(([v, i, t]) =>
