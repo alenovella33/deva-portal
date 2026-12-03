@@ -1,6 +1,7 @@
 -- =====================================================================
 --  PORTAL DE REFERENTES DEVA · Esquema de base de datos y seguridad
 --  Pegar completo en Supabase → SQL Editor → Run (una sola vez).
+--  Después correr también 02-documentos.sql (sección Documentos).
 --
 --  Seguridad (Row Level Security):
 --   · Usuario nuevo = "pendiente": no ve nada hasta que la coordinación
@@ -85,7 +86,7 @@ declare
   partes text[] := string_to_array(ruta, '/');
 begin
   if public.mi_rol() = 'pendiente' then return false; end if;
-  if partes[1] = 'actividades' then
+  if partes[1] in ('actividades', 'documentos') then
     return coalesce(public.es_admin() or partes[2] = public.mi_provincia()::text, false);
   end if;
   if partes[1] = 'chat' then
