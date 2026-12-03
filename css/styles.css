@@ -225,6 +225,7 @@ textarea { resize: vertical; }
 .usuarios select { min-width: 170px; }
 .usuarios tr.pend { background: #fffaf0; }
 .persona { display: flex; align-items: center; gap: 8px; }
+.persona .pide { color: var(--celeste); font-weight: 600; }
 .h2 { margin-top: 28px; }
 .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 
