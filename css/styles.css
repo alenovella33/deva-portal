@@ -226,6 +226,8 @@ textarea { resize: vertical; }
 .usuarios tr.pend { background: #fffaf0; }
 .persona { display: flex; align-items: center; gap: 8px; }
 .persona .pide { color: var(--celeste); font-weight: 600; }
+.prov-cargo { display: grid; gap: 4px; min-width: 170px; }
+.prov-cargo input { font-size: .8rem; padding: 5px 8px; }
 .h2 { margin-top: 28px; }
 .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 
