@@ -144,12 +144,20 @@
 
   /* ================================ SESIÓN ================================ */
   let cargando = null;
+  /* link directo al formulario de registro: …/deva-portal/?registro */
+  let abrirRegistro = new URLSearchParams(location.search).has('registro');
+  const LINK_REGISTRO = location.origin + location.pathname + '?registro';
   async function cargarSesion() {
     const token = cargando = {};
     try {
       const yo = await API.sesion();
       if (token !== cargando) return;
       S.yo = yo;
+      if (abrirRegistro) { // se usa una sola vez; se saca de la barra para que "Salir" no vuelva al registro
+        history.replaceState(null, '', location.pathname + location.hash);
+        abrirRegistro = false;
+        if (!yo) return renderLogin('registro');
+      }
       if (!yo) return renderLogin();
       if (yo.rol === 'pendiente') return renderPendiente();
       [S.provincias, S.perfiles] = await Promise.all([API.provincias(), API.perfiles()]);
@@ -178,9 +186,10 @@
       cuerpo = `<form id="flog" class="form">
         <label>Nombre y apellido<input name="nombre" required autocomplete="name"></label>
         <label>Mail<input name="email" type="email" required autocomplete="email"></label>
+        <label>Provincia que representás<select name="provincia" required><option value="">Elegí tu provincia…</option>${API.provinciasFijas.slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')).map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label>
         <label>Contraseña<input name="clave" type="password" required minlength="8" autocomplete="new-password"><small>Mínimo 8 caracteres.</small></label>
-        <button class="btn prim ancho">Crear cuenta</button>
-        <p class="mini">Después de registrarte, la coordinación de DEVA te asigna tu provincia.</p>
+        <button class="btn prim ancho">Pedir acceso</button>
+        <p class="mini">La coordinación de DEVA revisa tu pedido y te habilita para tu provincia.</p>
         <p class="links"><a href="#" data-modo="entrar">Ya tengo cuenta</a></p></form>`;
     } else if (modo === 'recuperar') {
       cuerpo = `<form id="flog" class="form">
@@ -208,8 +217,8 @@
       b.disabled = true;
       try {
         if (modo === 'registro') {
-          const r = await API.registrar(d.nombre.trim(), d.email.trim(), d.clave);
-          if (r.confirmar) { f.innerHTML = '<div class="aviso ok">✅ Te enviamos un mail para confirmar tu cuenta. Después volvé a entrar.</div>'; }
+          const r = await API.registrar(d.nombre.trim(), d.email.trim(), d.clave, +d.provincia);
+          if (r.confirmar) { f.innerHTML = '<div class="aviso ok">✅ Pedido enviado. Te mandamos un mail para confirmar tu cuenta; confirmala y esperá el OK de la coordinación de DEVA.</div>'; }
         } else if (modo === 'recuperar') {
           await API.recuperar(d.email.trim());
           f.innerHTML = '<div class="aviso ok">✅ Si el mail está registrado, te llega un link para cambiar la contraseña.</div>';
@@ -224,7 +233,7 @@
     $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
       ${BRAND_LG}
       <h2>Hola ${esc(S.yo.nombre || '')} 👋</h2>
-      <p>Tu cuenta está <b>pendiente de aprobación</b>. La coordinación de DEVA tiene que asignarte tu provincia para que puedas cargar actividades y usar el chat.</p>
+      <p>Tu cuenta está <b>pendiente de aprobación</b>${(() => { const p = API.provinciasFijas.find(x => x.id === S.yo.provincia_pedida); return p ? ` como referente de <b>${esc(p.nombre)}</b>` : ''; })()}. Cuando la coordinación de DEVA te dé el OK vas a poder cargar actividades y usar el chat.</p>
       <div class="acciones"><button class="btn" id="salir">Salir</button><button class="btn prim" id="re">Ya me aprobaron, reintentar</button></div>
     </div></div>`;
     $('#salir').onclick = () => API.salir();
@@ -966,16 +975,26 @@
     const sin = S.provincias.filter(p => !cubiertas.has(p.id));
     const pend = us.filter(u => u.rol === 'pendiente').length;
     main.innerHTML = `<header class="vh"><div><h1>Usuarios y permisos</h1>
-        <p class="sub">Para sumar a un referente: pasale el link del portal, que se registre con su mail y acá le asignás <b>Referente</b> y su provincia. Solo va a ver lo de su provincia.</p></div></header>
+        <p class="sub">Para sumar a un referente: pasale el link de registro, que se registre con su mail y acá le asignás <b>Referente</b> y su provincia. Solo va a ver lo de su provincia.</p></div>
+        <button class="btn" id="copiar-reg" title="${esc(LINK_REGISTRO)}">🔗 Copiar link de registro</button></header>
       ${pend ? `<div class="aviso">⏳ Hay <b>${pend}</b> ${pend === 1 ? 'persona esperando' : 'personas esperando'} aprobación.</div>` : ''}
       <div class="tabla-wrap"><table class="tabla usuarios"><thead><tr><th>Persona</th><th>Mail</th><th>Rol</th><th>Provincia</th><th></th></tr></thead><tbody>
-      ${us.map(u => `<tr data-u="${esc(u.id)}" class="${u.rol === 'pendiente' ? 'pend' : ''}">
-        <td><div class="persona">${avatarHTML(u)}<b>${esc(u.nombre || '(sin nombre)')}</b></div></td><td>${esc(u.email || '')}</td>
-        <td><select name="rol" ${u.id === S.yo.id ? 'disabled title="No podés cambiar tu propio rol"' : ''}>${opt('pendiente', u.rol, 'Pendiente / sin acceso')}${opt('referente', u.rol, 'Referente provincial')}${opt('admin', u.rol, 'Administrador')}</select></td>
-        <td><select name="provincia_id">${opt('', u.provincia_id, '—')}${S.provincias.map(p => opt(p.id, u.provincia_id, p.nombre)).join('')}</select></td>
-        <td><button class="btn sm prim" data-guardar>Guardar</button></td></tr>`).join('')}</tbody></table></div>
+      ${us.map(u => {
+        // pedido nuevo: viene con la provincia que eligió al registrarse, listo para dar el OK
+        const pide = u.rol === 'pendiente' && u.provincia_pedida ? S.provincias.find(p => p.id === u.provincia_pedida) : null;
+        const rolSel = pide ? 'referente' : u.rol, provSel = pide ? pide.id : u.provincia_id;
+        return `<tr data-u="${esc(u.id)}" class="${u.rol === 'pendiente' ? 'pend' : ''}">
+        <td><div class="persona">${avatarHTML(u)}<span><b>${esc(u.nombre || '(sin nombre)')}</b>${pide ? `<br><small class="pide">📍 Pide ser referente de ${esc(pide.nombre)}</small>` : ''}</span></div></td><td>${esc(u.email || '')}</td>
+        <td><select name="rol" ${u.id === S.yo.id ? 'disabled title="No podés cambiar tu propio rol"' : ''}>${opt('pendiente', rolSel, 'Pendiente / sin acceso')}${opt('referente', rolSel, 'Referente provincial')}${opt('admin', rolSel, 'Administrador')}</select></td>
+        <td><select name="provincia_id">${opt('', provSel, '—')}${S.provincias.map(p => opt(p.id, provSel, p.nombre)).join('')}</select></td>
+        <td><button class="btn sm prim" data-guardar>${pide ? '✔ Dar el OK' : 'Guardar'}</button></td></tr>`;
+      }).join('')}</tbody></table></div>
       <h2 class="h2">Provincias sin referente (${sin.length})</h2>
       <p class="chips-wrap">${sin.map(p => `<span class="chip suave">${esc(p.nombre)}</span>`).join(' ') || '¡Las 24 jurisdicciones tienen referente! 🎉'}</p>`;
+    $('#copiar-reg', main).onclick = async () => {
+      try { await navigator.clipboard.writeText(LINK_REGISTRO); toast('Link copiado: ' + LINK_REGISTRO); }
+      catch { prompt('Copiá el link de registro:', LINK_REGISTRO); }
+    };
     $$('[data-guardar]', main).forEach(b => b.onclick = async () => {
       const tr = b.closest('tr'); const id = tr.dataset.u;
       const rol = $('[name=rol]', tr).value, prov = $('[name=provincia_id]', tr).value;

@@ -58,9 +58,11 @@
         });
       },
       async entrar(email, clave) { ok(await c.auth.signInWithPassword({ email, password: clave })); },
-      async registrar(nombre, email, clave) {
+      provinciasFijas: PROVINCIAS,
+      async registrar(nombre, email, clave, provincia_id) {
         const d = ok(await c.auth.signUp({ email, password: clave,
-          options: { data: { nombre }, emailRedirectTo: location.origin + location.pathname } }));
+          options: { data: { nombre, provincia_id: provincia_id ? String(provincia_id) : '' },
+            emailRedirectTo: location.origin + location.pathname } }));
         return { confirmar: !d.session };
       },
       async recuperar(email) {
@@ -217,8 +219,10 @@
       async sesion() { db = cargar(); return pausa(yo()); },
       onAuth(cb) { authSubs.add(cb); },
       async entrar() { throw new Error('En modo demo elegí un usuario de la lista.'); },
-      async registrar(nombre, email) {
-        const p = { id: 'u-' + uid().slice(0, 8), email, nombre, rol: 'pendiente', provincia_id: null, creado: new Date().toISOString() };
+      provinciasFijas: PROVINCIAS,
+      async registrar(nombre, email, clave, provincia_id) {
+        const p = { id: 'u-' + uid().slice(0, 8), email, nombre, rol: 'pendiente', provincia_id: null,
+          provincia_pedida: provincia_id ? +provincia_id : null, creado: new Date().toISOString() };
         db.perfiles.push(p); guardar(); sessionStorage.setItem(SK, p.id); avisarAuth('SIGNED_IN', p.id);
         return { confirmar: false };
       },
