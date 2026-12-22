@@ -398,3 +398,24 @@ textarea { resize: vertical; }
   .reporte-doc h2, .reporte-doc h3 { break-after: avoid; }
   .tabla th, .reporte-doc h3, .bt span, .logo { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Competidores */
+.vh-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.rep-acc { flex-wrap: wrap; }
+.comp-tabla td { vertical-align: top; }
+.comp-tabla .chip { margin: 1px 0; }
+.comp-cont { font-size: .85rem; word-break: break-word; }
+details.pegar { margin-top: 8px; }
+details.pegar summary { cursor: pointer; font-weight: 600; color: var(--celeste); font-size: .9rem; }
+details.pegar textarea { width: 100%; margin: 8px 0; }
+.drop.leyendo { border-color: var(--celeste); color: var(--celeste); }
+.prev-wrap { max-height: 46vh; overflow: auto; }
+.prev-tabla { font-size: .82rem; }
+.prev-tabla th, .prev-tabla td { padding: 4px 5px; }
+.prev-tabla input:not([type=checkbox]) { width: 100%; min-width: 90px; padding: 4px 6px; font-size: .82rem; }
+.prev-tabla tr.off input:not([type=checkbox]) { opacity: .45; }
+.prev-tabla th { position: sticky; top: 0; z-index: 1; }
+.comp-rep { font-size: .78rem; }
+.comp-rep td, .comp-rep th { padding: 5px 6px; word-break: break-word; }
+@media (max-width: 760px) { .vh { flex-wrap: wrap; } .vh-btns { justify-content: flex-start; } }
+@media print { .comp-rep { font-size: 7.5pt; } }

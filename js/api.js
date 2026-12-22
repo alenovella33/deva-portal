@@ -20,6 +20,9 @@
   const pick = (o) => Object.fromEntries(CAMPOS.map(k => [k, o[k] ?? null]));
   const CAMPOS_DOC = ['provincia_id','fecha','titulo','categoria','descripcion'];
   const pickDoc = (o) => Object.fromEntries(CAMPOS_DOC.map(k => [k, o[k] ?? null]));
+  const CAMPOS_COMP = ['provincia_id','nombre','alias','email','telefono','ciudad','equipo','juegos','torneos','notas'];
+  const pickComp = (o) => Object.fromEntries(CAMPOS_COMP.map(k => [k,
+    o[k] ?? (k === 'juegos' || k === 'torneos' ? [] : k === 'nombre' ? '' : null)]));
   const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
     : 'id-' + Date.now().toString(16) + '-' + Math.random().toString(16).slice(2);
   const canalDM = (a, b) => 'dm_' + [a, b].sort().join('_');
@@ -127,6 +130,30 @@
         ok(await c.from('documentos').delete().eq('id', d.id));
       },
 
+      async competidores({ provincia_id } = {}) {
+        const todos = [];
+        for (let desde = 0; ; desde += 1000) {
+          let q = c.from('competidores').select('*').order('nombre').order('id').range(desde, desde + 999);
+          if (provincia_id) q = q.eq('provincia_id', provincia_id);
+          const d = ok(await q); todos.push(...d);
+          if (d.length < 1000) break;
+        }
+        return todos;
+      },
+      // Inserta o actualiza en lotes (las filas nuevas ya traen su id)
+      async guardarCompetidores(filas, progreso) {
+        const ahora = new Date().toISOString(), out = [];
+        for (let i = 0; i < filas.length; i += 500) {
+          const lote = filas.slice(i, i + 500).map(f => ({ ...pickComp(f), id: f.id || uid(), actualizado: ahora }));
+          out.push(...ok(await c.from('competidores').upsert(lote).select()));
+          progreso && progreso(Math.min(i + 500, filas.length), filas.length);
+        }
+        return out;
+      },
+      async borrarCompetidores(ids) {
+        for (let i = 0; i < ids.length; i += 200) ok(await c.from('competidores').delete().in('id', ids.slice(i, i + 200)));
+      },
+
       async mensajes(canal, limite = 300) {
         const d = ok(await c.from('mensajes').select('*').eq('canal', canal)
           .order('creado', { ascending: false }).limit(limite));
@@ -180,7 +207,7 @@
     let db = cargar();
 
     function cargar() {
-      try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.perfiles) { d.documentos = d.documentos || []; return d; } } catch (e) {}
+      try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.perfiles) { d.documentos = d.documentos || []; d.competidores = d.competidores || []; return d; } } catch (e) {}
       const d = semilla(); localStorage.setItem(KEY, JSON.stringify(d)); return d;
     }
     function guardar() {
@@ -280,6 +307,30 @@
       },
       async borrarDocumento(d) { db.documentos = db.documentos.filter(x => x.id !== d.id); guardar(); },
 
+      async competidores({ provincia_id } = {}) {
+        db = cargar();
+        return pausa(db.competidores.filter(x => puedeVerProv(x.provincia_id) && (!provincia_id || x.provincia_id === +provincia_id))
+          .sort((a, b) => (a.nombre || a.alias || '').localeCompare(b.nombre || b.alias || '', 'es')).map(x => ({ ...x })));
+      },
+      async guardarCompetidores(filas, progreso) {
+        const ahora = new Date().toISOString(), out = [];
+        for (const f of filas) {
+          if (!puedeCargarProv(f.provincia_id)) throw new Error('No tenés permiso para cargar en esa provincia.');
+          const fila = { ...pickComp(f), provincia_id: +f.provincia_id, actualizado: ahora };
+          let x = f.id && db.competidores.find(c => c.id === f.id);
+          if (x) Object.assign(x, fila);
+          else { x = { ...fila, id: f.id || uid(), autor_id: yo().id, creado: ahora }; db.competidores.push(x); }
+          out.push({ ...x });
+        }
+        progreso && progreso(filas.length, filas.length);
+        guardar(); return pausa(out);
+      },
+      async borrarCompetidores(ids) {
+        const u = new Set(ids);
+        if (db.competidores.some(x => u.has(x.id) && !puedeCargarProv(x.provincia_id))) throw new Error('Sin permiso');
+        db.competidores = db.competidores.filter(x => !u.has(x.id)); guardar();
+      },
+
       async mensajes(canal) {
         db = cargar();
         if (!puedeVerCanal(canal)) return [];
@@ -373,7 +424,19 @@
         'Listado de clubes con su estado de certificación.',
         [{ ...csv('Club;Ciudad;Estado\nArena Cuyo;Mendoza;Certificado\nGodoy Cruz Esports;Godoy Cruz;Certificado\nMaipú Gaming;Maipú;Certificado\n'), nombre: 'clubes-mendoza.csv' }], 'u-mza')
     ];
-    return { perfiles, actividades, mensajes, documentos };
+    const C = (prov, nombre, alias, email, telefono, ciudad, juegos, torneos) => ({ id: uid(), provincia_id: prov,
+      autor_id: prov === 7 ? 'u-ctes' : 'u-mza', nombre, alias, email, telefono, ciudad, equipo: null, juegos, torneos, notas: null,
+      creado: `${y}-03-15T12:00:00.000Z`, actualizado: `${y}-03-15T12:00:00.000Z` });
+    const tAp = { nombre: 'Torneo provincial de EA FC – Apertura', fecha: `${y}-03-14`, juego: 'EA FC' };
+    const tCopa = { nombre: 'Copa Cuyo de Counter-Strike', fecha: `${y}-07-12`, juego: 'Counter-Strike' };
+    const competidores = [
+      C(7, 'Lucas Fernández', 'LuchoFC', 'lucas.fernandez@demo.deva', '3794 55-1234', 'Corrientes', ['EA FC'], [tAp]),
+      C(7, 'Martina Gómez', 'Marti10', 'martina.gomez@demo.deva', '', 'Goya', ['EA FC'], [tAp]),
+      C(7, 'Tomás Acosta', 'tomi_ac', '', '3777 40-9876', 'Goya', ['EA FC'], [tAp]),
+      C(13, 'Joaquín Rivero', 'jrivero', 'joaquin.rivero@demo.deva', '261 555-0101', 'Mendoza', ['Counter-Strike'], [tCopa]),
+      C(13, 'Sofía Morales', 'sofi.aim', 'sofia.morales@demo.deva', '', 'Godoy Cruz', ['Counter-Strike'], [tCopa])
+    ];
+    return { perfiles, actividades, mensajes, documentos, competidores };
   }
 
   window.API = usarSupabase ? crearSupabase() : crearDemo();

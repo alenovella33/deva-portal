@@ -31,6 +31,7 @@ En modo demo los datos quedan solo en ese navegador. Para empezar de cero: **Mi 
 ### 1. Crear la base de datos (Supabase, gratis para empezar)
 1. Crear una cuenta en https://supabase.com y un **New project** (región: São Paulo). Guardá la contraseña de la base de datos.
 2. En el proyecto: **SQL Editor → New query**, pegar todo el contenido de `supabase/schema.sql` y tocar **Run**.
+   Después correr, en orden, `02-documentos.sql`, `03-solicitud.sql`, `04-directivos.sql` y `05-competidores.sql` (sección Competidores).
 3. **Project Settings → API**: copiar **Project URL** y la clave **anon public**.
 4. Pegar los dos valores en `js/config.js`.
 
