@@ -779,63 +779,167 @@
     return { c, nuevo };
   }
 
-  const coincideComp = (c, q) => !q || [c.nombre, c.alias, c.email, c.telefono, c.ciudad, c.equipo, provNombre(c.provincia_id), ...(c.juegos || []), ...(c.torneos || []).map(t => t.nombre)]
+  /* ---------- Filtros (los mismos en la lista, el reporte y la descarga) ---------- */
+  const REGIONES = ['Centro', 'Cuyo', 'NEA', 'NOA', 'Patagonia'];
+  const claveTorneo = (prov, t) => prov + '|' + normTxt(t.nombre) + '|' + (t.fecha || '');
+  const filtroComp0 = () => ({ provincia_id: '', region: '', juego: '', torneo: '', desde: '', hasta: '', contacto: '', min: '', q: '', orden: 'nombre' });
+  const usaTorneos = (f) => !!(f.torneo || f.desde || f.hasta);
+  const ultimoTorneo = (c) => (c.torneos || []).reduce((m, t) => t.fecha && t.fecha > m ? t.fecha : m, '');
+  const coincideComp = (c, q) => !q || [c.nombre, c.alias, c.email, c.telefono, c.ciudad, c.equipo, c.notas, provNombre(c.provincia_id), ...(c.juegos || []), ...(c.torneos || []).map(t => t.nombre)]
     .join(' ').toLowerCase().includes(q.toLowerCase());
-  const filtrarComp = (lista, f) => lista.filter(c => (!f.provincia_id || c.provincia_id === +f.provincia_id)
-    && (!f.juego || (c.juegos || []).includes(f.juego)) && coincideComp(c, f.q));
+  // Torneos de una persona que cumplen el filtro (juego, torneo puntual, fechas)
+  function torneosQueCuentan(c, f) {
+    return (c.torneos || []).filter(t =>
+      (!f.juego || (t.juego ? normTxt(t.juego) === normTxt(f.juego) : (c.juegos || []).includes(f.juego)))
+      && (!f.torneo || claveTorneo(c.provincia_id, t) === f.torneo)
+      && (!f.desde || (t.fecha && t.fecha >= f.desde)) && (!f.hasta || (t.fecha && t.fecha <= f.hasta)));
+  }
+  function filtrarComp(lista, f) {
+    const cmpN = (a, b) => nomComp(a).localeCompare(nomComp(b), 'es');
+    const orden = {
+      nombre: cmpN,
+      torneos: (a, b) => (b.torneos || []).length - (a.torneos || []).length || cmpN(a, b),
+      reciente: (a, b) => ultimoTorneo(b).localeCompare(ultimoTorneo(a)) || cmpN(a, b),
+      provincia: (a, b) => provNombre(a.provincia_id).localeCompare(provNombre(b.provincia_id), 'es') || cmpN(a, b)
+    };
+    return lista.filter(c => {
+      if (f.provincia_id && c.provincia_id !== +f.provincia_id) return false;
+      if (f.region && provRegion(c.provincia_id) !== f.region) return false;
+      if (f.juego && !(c.juegos || []).includes(f.juego)) return false;
+      if (f.contacto === 'mail' && !c.email) return false;
+      if (f.contacto === 'tel' && !c.telefono) return false;
+      if (f.contacto === 'alguno' && !c.email && !c.telefono) return false;
+      if (f.contacto === 'ninguno' && (c.email || c.telefono)) return false;
+      const n = (usaTorneos(f) || f.juego) ? torneosQueCuentan(c, f).length : (c.torneos || []).length;
+      if (usaTorneos(f) && !n) return false;
+      if (f.min && n < +f.min) return false;
+      return coincideComp(c, f.q);
+    }).sort(orden[f.orden] || cmpN);
+  }
+  // Torneos (agrupados) de una lista; con filtro, solo los que cumplen
+  function torneosDe(lista, f = null) {
+    const m = new Map();
+    for (const c of lista) for (const t of (f ? torneosQueCuentan(c, f) : c.torneos || [])) {
+      const k = claveTorneo(c.provincia_id, t);
+      const x = m.get(k) || { clave: k, provincia_id: c.provincia_id, nombre: t.nombre, fecha: t.fecha, juego: t.juego, n: 0 };
+      x.n++; if (!x.juego && t.juego) x.juego = t.juego; m.set(k, x);
+    }
+    return [...m.values()].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || a.nombre.localeCompare(b.nombre, 'es'));
+  }
+  const CONTACTOS = [['', 'Todos'], ['alguno', 'Con mail o teléfono'], ['mail', 'Con mail'], ['tel', 'Con teléfono'], ['ninguno', 'Sin datos de contacto']];
+  const MINIMOS = [['', 'Cualquier cantidad'], ['2', '2 o más'], ['3', '3 o más'], ['5', '5 o más']];
+  const ORDENES = [['nombre', 'Nombre'], ['torneos', 'Más torneos jugados'], ['reciente', 'Jugó más recientemente'], ['provincia', 'Provincia']];
+  function descFiltrosComp(f, datos) {
+    const p = [];
+    if (f.provincia_id) p.push('Provincia: ' + provNombre(f.provincia_id));
+    if (f.region) p.push('Región: ' + f.region);
+    if (f.juego) p.push('Juego: ' + f.juego);
+    if (f.torneo) { const t = torneosDe(datos).find(x => x.clave === f.torneo); p.push('Torneo: ' + (t ? t.nombre + (t.fecha ? ` (${fCorta(t.fecha)})` : '') : '—')); }
+    if (f.desde || f.hasta) p.push('Jugó' + (f.desde ? ' desde el ' + fCorta(f.desde) : '') + (f.hasta ? ' hasta el ' + fCorta(f.hasta) : ''));
+    if (f.contacto) p.push(CONTACTOS.find(x => x[0] === f.contacto)[1]);
+    if (f.min) p.push(`${f.min} o más torneos`);
+    if (f.q) p.push(`Búsqueda: "${f.q}"`);
+    return p;
+  }
+  // Dibuja la barra de filtros; se vuelve a dibujar cuando cambia algo que afecta las opciones (ej. torneos de la provincia)
+  function montarFiltrosComp(cont, f, datos, alCambiar) {
+    const base = datos.filter(c => (!f.provincia_id || c.provincia_id === +f.provincia_id) && (!f.region || provRegion(c.provincia_id) === f.region));
+    const juegos = [...new Set(base.flatMap(c => c.juegos || []))].sort((a, b) => a.localeCompare(b, 'es'));
+    const tors = torneosDe(base, f.juego ? { juego: f.juego } : null);
+    if (f.torneo && !tors.some(t => t.clave === f.torneo)) f.torneo = '';
+    if (f.juego && !juegos.includes(f.juego)) f.juego = '';
+    const sel = (k, ops) => `<select data-f="${k}">${ops.map(([v, t]) => opt(v, f[k], t)).join('')}</select>`;
+    cont.innerHTML = `
+      ${veTodo() ? `<label class="fl">Provincia${selProv(f.provincia_id)}</label>
+        <label class="fl">Región${sel('region', [['', 'Todas'], ...REGIONES.map(r => [r, r])])}</label>` : ''}
+      <label class="fl">Juego${sel('juego', [['', 'Todos'], ...juegos.map(j => [j, j])])}</label>
+      <label class="fl fl-ancho">Torneo${sel('torneo', [['', 'Todos los torneos'], ...tors.map(t => [t.clave, t.nombre + (t.fecha ? ' · ' + fCorta(t.fecha) : '') + (veTodo() && !f.provincia_id ? ' · ' + provNombre(t.provincia_id) : '')])])}</label>
+      <label class="fl">Jugó desde<input type="date" data-f="desde" value="${esc(f.desde)}"></label>
+      <label class="fl">Hasta<input type="date" data-f="hasta" value="${esc(f.hasta)}"></label>
+      <label class="fl">Contacto${sel('contacto', CONTACTOS)}</label>
+      <label class="fl">Torneos jugados${sel('min', MINIMOS)}</label>
+      <label class="fl">Ordenar por${sel('orden', ORDENES)}</label>
+      <label class="fl fl-ancho">Buscar<input type="search" data-f="q" placeholder="Nombre, nick, mail, ciudad, equipo…" value="${esc(f.q)}"></label>
+      <button type="button" class="btn sm" id="limpiarf">Limpiar filtros</button>`;
+    enlazarFiltros(cont, f, (k) => {
+      if (['provincia_id', 'region', 'juego'].includes(k)) montarFiltrosComp(cont, f, datos, alCambiar);
+      alCambiar(k);
+    });
+    $('#limpiarf', cont).onclick = () => { Object.assign(f, filtroComp0()); if (!veTodo()) f.provincia_id = ''; montarFiltrosComp(cont, f, datos, alCambiar); alCambiar('todo'); };
+  }
+  async function copiarContactos(vis, que) {
+    const u = [...new Set(vis.map(c => que === 'mails' ? c.email : c.telefono).filter(Boolean))];
+    if (!u.length) return toast(`No hay ${que} en lo filtrado.`, 'error');
+    try { await navigator.clipboard.writeText(u.join(que === 'mails' ? ', ' : '\n')); toast(`${u.length} ${que} copiados${que === 'mails' ? ' (pegalos en "CCO" del mail)' : ''}`); }
+    catch (e) { toast('No se pudo copiar. Probá desde otro navegador.', 'error'); }
+  }
+  const BARRA_ACCIONES = `<button class="btn" data-acc="xls">⬇️ Descargar Excel</button><button class="btn" data-acc="mails">✉️ Copiar mails</button>
+    <button class="btn" data-acc="tels">📱 Copiar teléfonos</button><button class="btn" data-acc="act" title="Traer lo último que cargaron">🔄 Actualizar</button>`;
 
   VISTAS.competidores = async (main) => {
-    const f = S.filtros.comp || (S.filtros.comp = { provincia_id: '', juego: '', q: '' });
+    const f = S.filtros.comp = { ...filtroComp0(), ...(S.filtros.comp || {}) };
     main.innerHTML = `<header class="vh"><div>
         <h1>${veTodo() ? 'Competidores de las provincias' : 'Competidores · ' + esc(provNombre(S.yo.provincia_id))}</h1>
         <p class="sub">${veTodo()
-          ? 'Jugadores de los torneos que organizan las provincias. Sirve para convocarlos a torneos, selecciones y eventos.'
+          ? 'Todos los jugadores que van cargando las provincias. Filtrá lo que necesites para armar un torneo o una convocatoria y descargalo.'
           : 'Cargá las listas de jugadores de los torneos que hacen en tu provincia (Excel, Word, PDF o escribiéndolas). Si alguien ya está, se le suma el torneo.'}</p></div>
         <div class="vh-btns">${puedeCargar() ? '<button class="btn prim" id="cargar">＋ Cargar lista de un torneo</button>' : ''}
-          <button class="btn" id="crep">📊 Reporte de competidores</button></div></header>
-      <div class="filtros">${veTodo() ? selProv(f.provincia_id) : ''}<select data-f="juego" id="fjuego"></select>
-        <input type="search" data-f="q" placeholder="Buscar nombre, nick, mail, torneo…" value="${esc(f.q)}"></div>
+          <button class="btn" id="crep">📊 Reporte con estos filtros</button></div></header>
+      <div class="filtros comp-filtros" id="cfiltros"></div>
+      <div class="rep-acc comp-acc"><span class="cuenta" id="cuenta"></span>${BARRA_ACCIONES}</div>
       <div id="stats" class="stats"></div><div id="lista"></div>`;
-    let datos = [];
+    let datos = [], vis = [], cargado = 0;
     const pintar = () => {
-      const juegos = [...new Set(datos.flatMap(c => c.juegos || []))].sort((a, b) => a.localeCompare(b, 'es'));
-      $('#fjuego').innerHTML = opt('', f.juego, 'Todos los juegos') + juegos.map(j => opt(j, f.juego)).join('');
-      const vis = filtrarComp(datos, f);
-      const torneos = new Set(vis.flatMap(c => (c.torneos || []).map(t => c.provincia_id + '|' + normTxt(t.nombre) + '|' + (t.fecha || ''))));
+      vis = filtrarComp(datos, f);
+      const tors = torneosDe(vis, (usaTorneos(f) || f.juego) ? f : null);
+      const filtros = descFiltrosComp(f, datos);
+      $('#cuenta').innerHTML = `<b>${num(vis.length)}</b> de ${num(datos.length)} competidores${filtros.length ? ' con estos filtros' : ''} · <span class="mini">actualizado ${fHora(cargado)}</span>`;
       $('#stats').innerHTML = `<div class="kpi"><b>${num(vis.length)}</b><span>competidores</span></div>
         <div class="kpi"><b>${num(vis.filter(c => c.email).length)}</b><span>con mail</span></div>
         <div class="kpi"><b>${num(vis.filter(c => c.telefono).length)}</b><span>con teléfono</span></div>
-        <div class="kpi"><b>${num(torneos.size)}</b><span>torneos cargados</span></div>
+        <div class="kpi"><b>${num(tors.length)}</b><span>torneos</span></div>
         ${veTodo() ? `<div class="kpi"><b>${new Set(vis.map(c => c.provincia_id)).size}</b><span>provincias</span></div>` : ''}`;
       if (!vis.length) {
-        $('#lista').innerHTML = `<div class="vacio-box"><p>${datos.length ? 'Nadie coincide con el filtro.' : 'Todavía no hay competidores cargados.'}</p>${!datos.length && puedeCargar() ? '<p class="mini">Tocá <b>＋ Cargar lista de un torneo</b> y subí la planilla de inscriptos.</p>' : ''}</div>`;
+        $('#lista').innerHTML = `<div class="vacio-box"><p>${datos.length ? 'Nadie coincide con estos filtros.' : 'Todavía no hay competidores cargados.'}</p>${!datos.length && puedeCargar() ? '<p class="mini">Tocá <b>＋ Cargar lista de un torneo</b> y subí la planilla de inscriptos.</p>' : ''}</div>`;
         return;
       }
       const MAX = 500, vista = vis.slice(0, MAX);
-      $('#lista').innerHTML = `<div class="tabla-wrap"><table class="tabla comp-tabla"><thead><tr><th>Competidor</th>${veTodo() ? '<th>Provincia</th>' : ''}<th>Juegos</th><th>Contacto</th><th>Ciudad / equipo</th><th class="n">Torneos</th>${puedeCargar() ? '<th></th>' : ''}</tr></thead><tbody>
-        ${vista.map(c => `<tr data-c="${esc(c.id)}"><td><b>${esc(c.nombre || c.alias || '(sin nombre)')}</b>${c.alias && c.nombre ? `<br><small class="mini">🎮 ${esc(c.alias)}</small>` : ''}</td>
+      $('#lista').innerHTML = `<div class="tabla-wrap"><table class="tabla comp-tabla"><thead><tr><th>Competidor</th>${veTodo() ? '<th>Provincia</th>' : ''}<th>Juegos</th><th>Contacto</th><th>Ciudad / equipo</th><th class="n">Torneos</th><th>Último</th>${puedeCargar() ? '<th></th>' : ''}</tr></thead><tbody>
+        ${vista.map(c => { const ult = ultimoTorneo(c); return `<tr data-c="${esc(c.id)}"><td><b>${esc(c.nombre || c.alias || '(sin nombre)')}</b>${c.alias && c.nombre ? `<br><small class="mini">🎮 ${esc(c.alias)}</small>` : ''}</td>
           ${veTodo() ? `<td>${esc(provNombre(c.provincia_id))}</td>` : ''}
           <td>${(c.juegos || []).map(j => `<span class="chip suave">${esc(j)}</span>`).join(' ')}</td>
           <td class="comp-cont">${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}${c.email && c.telefono ? '<br>' : ''}${c.telefono ? `<a href="https://wa.me/${esc(waNum(c.telefono))}" target="_blank" rel="noopener">${esc(c.telefono)}</a>` : ''}${!c.email && !c.telefono ? '<span class="mini">—</span>' : ''}</td>
           <td>${esc([c.ciudad, c.equipo].filter(Boolean).join(' · ')) || '<span class="mini">—</span>'}</td>
           <td class="n" title="${esc((c.torneos || []).map(t => t.nombre + (t.fecha ? ' (' + fCorta(t.fecha) + ')' : '')).join('\n'))}">${(c.torneos || []).length}</td>
-          ${puedeCargar() ? `<td class="n">${puedeEditar(c) ? `<button class="btn sm" data-editar="${esc(c.id)}">Editar</button>` : ''}</td>` : ''}</tr>`).join('')}
-        </tbody></table></div>${vis.length > MAX ? `<p class="mini">Se muestran ${MAX} de ${num(vis.length)}. Usá el buscador o el reporte para ver el resto.</p>` : ''}`;
+          <td class="mini">${ult ? fCorta(ult) : '—'}</td>
+          ${puedeCargar() ? `<td class="n">${puedeEditar(c) ? `<button class="btn sm" data-editar="${esc(c.id)}">Editar</button>` : ''}</td>` : ''}</tr>`; }).join('')}
+        </tbody></table></div>${vis.length > MAX ? `<p class="mini">Se muestran ${MAX} de ${num(vis.length)} en pantalla. La descarga en Excel y el reporte incluyen a todos.</p>` : ''}`;
     };
-    const cargar = async () => {
-      $('#lista').innerHTML = '<div class="cargando">Cargando…</div>';
+    const cargar = async (silencioso = false) => {
+      if (!silencioso) $('#lista').innerHTML = '<div class="cargando">Cargando…</div>';
       datos = await API.competidores({ provincia_id: veTodo() ? null : S.yo.provincia_id });
-      S.compCache = datos;
+      cargado = Date.now();
+      montarFiltrosComp($('#cfiltros'), f, datos, pintar);
       pintar();
     };
-    enlazarFiltros(main, f, pintar);
-    if (puedeCargar()) $('#cargar').onclick = () => formListaTorneo(datos, cargar);
+    if (puedeCargar()) $('#cargar').onclick = () => formListaTorneo(datos, () => cargar());
     $('#crep').onclick = () => ir('compReporte');
+    main.querySelector('.comp-acc').addEventListener('click', (e) => {
+      const a = e.target.closest('[data-acc]')?.dataset.acc;
+      if (a === 'xls') descargarCompetidores(vis, f, datos);
+      if (a === 'mails' || a === 'tels') copiarContactos(vis, a === 'mails' ? 'mails' : 'teléfonos');
+      if (a === 'act') cargar().then(() => toast('Lista actualizada'));
+    });
     $('#lista').addEventListener('click', (e) => {
       const ed = e.target.closest('[data-editar]');
-      if (ed) formCompetidor(datos.find(c => c.id === ed.dataset.editar), cargar);
+      if (ed) formCompetidor(datos.find(c => c.id === ed.dataset.editar), () => cargar());
     });
     await cargar();
+    // Mientras la pantalla esté abierta, traer cada 2 minutos lo que van cargando las provincias
+    const timer = setInterval(() => {
+      if (S.vista !== 'competidores' || !document.body.contains(main.querySelector('#cfiltros'))) return clearInterval(timer);
+      if (!document.hidden && !$('#modal-root').children.length) cargar(true).catch(() => {});
+    }, 120000);
   };
   const waNum = (t) => { let d = digitos(t); if (d.startsWith('0')) d = d.slice(1); if (!d.startsWith('54')) d = '549' + d; return d; };
 
@@ -967,74 +1071,60 @@
     };
   }
 
-  /* ---------- Reporte de competidores (se arma solo con lo cargado) ---------- */
+  /* ---------- Reporte de competidores (se arma solo con lo cargado y los filtros elegidos) ---------- */
   VISTAS.compReporte = async (main) => {
     $$('[data-ir]').forEach(b => b.classList.toggle('activo', b.dataset.ir === 'competidores'));
-    const fl = S.filtros.comp || {};
-    const f = { provincia_id: veTodo() ? (fl.provincia_id || '') : S.yo.provincia_id, juego: fl.juego || '' };
+    const f = S.filtros.comp = { ...filtroComp0(), ...(S.filtros.comp || {}) };
     main.innerHTML = `<header class="vh no-print"><div><h1>Reporte de competidores</h1>
-        <p class="sub">Se arma solo con las listas cargadas. Guardalo como PDF, bajalo en Excel o copiá los mails para convocar.</p></div>
+        <p class="sub">Se arma solo con las listas cargadas y los filtros que elijas. Guardalo como PDF, bajalo en Excel o copiá los contactos para convocar.</p></div>
         <button class="btn" id="volver">← Volver a la lista</button></header>
-      <div class="filtros no-print">${veTodo() ? selProv(f.provincia_id) : ''}<select data-f="juego" id="rjuego"></select></div>
-      <div class="rep-acc no-print"><button class="btn" id="pdf">🖨️ Imprimir / Guardar PDF</button><button class="btn" id="xls">⬇️ Descargar Excel</button><button class="btn" id="mails">✉️ Copiar mails</button><button class="btn" id="tels">📱 Copiar teléfonos</button></div>
+      <div class="filtros comp-filtros no-print" id="cfiltros"></div>
+      <div class="rep-acc no-print" id="racc"><button class="btn" data-acc="pdf">🖨️ Imprimir / Guardar PDF</button>${BARRA_ACCIONES}</div>
       <div id="rep"><div class="cargando">Armando el reporte…</div></div>`;
     $('#volver').onclick = () => ir('competidores');
-    const todos = await API.competidores({ provincia_id: veTodo() ? null : S.yo.provincia_id });
-    let vis = [];
-    const juegos = [...new Set(todos.flatMap(c => c.juegos || []))].sort((a, b) => a.localeCompare(b, 'es'));
-    $('#rjuego').innerHTML = opt('', f.juego, 'Todos los juegos') + juegos.map(j => opt(j, f.juego)).join('');
-    const generar = () => {
-      vis = filtrarComp(todos, { ...f, q: '' }).sort((a, b) => provNombre(a.provincia_id).localeCompare(provNombre(b.provincia_id), 'es') || nomComp(a).localeCompare(nomComp(b), 'es'));
-      $('#rep').innerHTML = documentoCompetidores(vis, f);
+    let todos = [], vis = [];
+    const generar = () => { vis = filtrarComp(todos, f); $('#rep').innerHTML = documentoCompetidores(vis, f, todos); };
+    const cargar = async () => {
+      todos = await API.competidores({ provincia_id: veTodo() ? null : S.yo.provincia_id });
+      montarFiltrosComp($('#cfiltros'), f, todos, generar);
+      generar();
     };
-    enlazarFiltros(main, f, generar);
-    $('#pdf').onclick = () => window.print();
-    $('#xls').onclick = () => descargarCompetidores(vis, f);
-    const copiar = async (vals, que) => {
-      const u = [...new Set(vals.filter(Boolean))];
-      if (!u.length) return toast(`No hay ${que} en este reporte.`, 'error');
-      try { await navigator.clipboard.writeText(u.join(que === 'mails' ? ', ' : '\n')); toast(`${u.length} ${que} copiados${que === 'mails' ? ' (pegalos en "CCO" del mail)' : ''}`); }
-      catch (e) { toast('No se pudo copiar. Probá desde otro navegador.', 'error'); }
-    };
-    $('#mails').onclick = () => copiar(vis.map(c => c.email), 'mails');
-    $('#tels').onclick = () => copiar(vis.map(c => c.telefono), 'teléfonos');
-    generar();
+    $('#racc').addEventListener('click', (e) => {
+      const a = e.target.closest('[data-acc]')?.dataset.acc;
+      if (a === 'pdf') window.print();
+      if (a === 'xls') descargarCompetidores(vis, f, todos);
+      if (a === 'mails' || a === 'tels') copiarContactos(vis, a === 'mails' ? 'mails' : 'teléfonos');
+      if (a === 'act') cargar().then(() => toast('Reporte actualizado'));
+    });
+    await cargar();
   };
 
-  function torneosDe(lista) {
-    const m = new Map();
-    for (const c of lista) for (const t of c.torneos || []) {
-      const k = c.provincia_id + '|' + normTxt(t.nombre) + '|' + (t.fecha || '');
-      const x = m.get(k) || { provincia_id: c.provincia_id, nombre: t.nombre, fecha: t.fecha, juego: t.juego, n: 0 };
-      x.n++; if (!x.juego && t.juego) x.juego = t.juego; m.set(k, x);
-    }
-    return [...m.values()].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')) || a.nombre.localeCompare(b.nombre, 'es'));
-  }
-
-  function documentoCompetidores(vis, f) {
-    const nac = !f.provincia_id, tors = torneosDe(vis);
+  function documentoCompetidores(vis, f, todos) {
+    const nac = veTodo() && !f.provincia_id, tors = torneosDe(vis, (usaTorneos(f) || f.juego) ? f : null);
+    const filtros = descFiltrosComp(f, todos);
     const porProv = new Map(), porJuego = new Map();
     for (const c of vis) {
       const p = porProv.get(c.provincia_id) || { n: 0, mail: 0, tel: 0 }; p.n++; if (c.email) p.mail++; if (c.telefono) p.tel++; porProv.set(c.provincia_id, p);
       for (const j of (c.juegos?.length ? c.juegos : ['Sin juego indicado'])) porJuego.set(j, (porJuego.get(j) || 0) + 1);
     }
     const provs = [...porProv.keys()].sort((a, b) => provNombre(a).localeCompare(provNombre(b), 'es'));
-    const sin = nac ? S.provincias.filter(p => !porProv.has(p.id)).map(p => p.nombre) : [];
-    const titulo = (nac ? 'Reporte nacional de competidores' : 'Reporte de competidores · ' + provNombre(f.provincia_id)) + (f.juego ? ' · ' + f.juego : '');
+    const sin = nac && !f.region && filtros.length === 0 ? S.provincias.filter(p => !porProv.has(p.id)).map(p => p.nombre) : [];
+    const titulo = nac ? 'Reporte nacional de competidores' : 'Reporte de competidores · ' + provNombre(f.provincia_id || S.yo.provincia_id);
     const conMail = vis.filter(c => c.email).length, conTel = vis.filter(c => c.telefono).length;
     return `<div class="reporte-doc">
       <div class="rep-head">${logoOficial('rep-logo')}<div><div class="rep-org">Portal de Referentes Provinciales</div>
         <h1>${esc(titulo)}</h1><div class="rep-per">Actualizado al ${fFecha(hoyISO())}</div></div></div>
+      ${filtros.length ? `<p class="rep-filtros"><b>Filtros:</b> ${filtros.map(esc).join(' · ')}</p>` : ''}
       <div class="rep-kpis"><div><b>${num(vis.length)}</b><span>Competidores</span></div><div><b>${num(conMail)}</b><span>Con mail</span></div>
-        <div><b>${num(conTel)}</b><span>Con teléfono</span></div><div><b>${num(tors.length)}</b><span>Torneos cargados</span></div></div>
-      ${!vis.length ? '<p class="mini">Todavía no hay competidores cargados para este filtro.</p>' : `
-      ${nac ? `<h2>Por provincia</h2><table class="tabla"><thead><tr><th>Provincia</th><th>Región</th><th class="n">Competidores</th><th class="n">Con mail</th><th class="n">Con teléfono</th></tr></thead><tbody>
+        <div><b>${num(conTel)}</b><span>Con teléfono</span></div><div><b>${num(tors.length)}</b><span>Torneos</span></div></div>
+      ${!vis.length ? '<p class="mini">No hay competidores para estos filtros.</p>' : `
+      ${nac && provs.length > 1 ? `<h2>Por provincia</h2><table class="tabla"><thead><tr><th>Provincia</th><th>Región</th><th class="n">Competidores</th><th class="n">Con mail</th><th class="n">Con teléfono</th></tr></thead><tbody>
         ${provs.map(id => { const p = porProv.get(id); return `<tr><td>${esc(provNombre(id))}</td><td>${esc(provRegion(id))}</td><td class="n">${num(p.n)}</td><td class="n">${num(p.mail)}</td><td class="n">${num(p.tel)}</td></tr>`; }).join('')}
-        <tr class="tot"><td colspan="2">Total</td><td class="n">${num(vis.length)}</td><td class="n">${num(conMail)}</td><td class="n">${num(conTel)}</td></tr></tbody></table>
-        ${sin.length ? `<p class="mini">Provincias sin listas cargadas: ${esc(sin.join(', '))}.</p>` : ''}` : ''}
-      <h2>Por juego</h2><table class="tabla"><thead><tr><th>Juego</th><th class="n">Competidores</th></tr></thead><tbody>
-        ${[...porJuego.entries()].sort((a, b) => b[1] - a[1]).map(([j, n]) => `<tr><td>${esc(j)}</td><td class="n">${num(n)}</td></tr>`).join('')}</tbody></table>
-      ${tors.length ? `<h2>Torneos cargados</h2><table class="tabla"><thead><tr><th>Fecha</th>${nac ? '<th>Provincia</th>' : ''}<th>Torneo</th><th>Juego</th><th class="n">Jugadores</th></tr></thead><tbody>
+        <tr class="tot"><td colspan="2">Total</td><td class="n">${num(vis.length)}</td><td class="n">${num(conMail)}</td><td class="n">${num(conTel)}</td></tr></tbody></table>` : ''}
+      ${sin.length ? `<p class="mini">Provincias sin listas cargadas: ${esc(sin.join(', '))}.</p>` : ''}
+      ${!f.juego ? `<h2>Por juego</h2><table class="tabla"><thead><tr><th>Juego</th><th class="n">Competidores</th></tr></thead><tbody>
+        ${[...porJuego.entries()].sort((a, b) => b[1] - a[1]).map(([j, n]) => `<tr><td>${esc(j)}</td><td class="n">${num(n)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${tors.length ? `<h2>Torneos</h2><table class="tabla"><thead><tr><th>Fecha</th>${nac ? '<th>Provincia</th>' : ''}<th>Torneo</th><th>Juego</th><th class="n">Jugadores</th></tr></thead><tbody>
         ${tors.map(t => `<tr><td>${t.fecha ? fCorta(t.fecha) : '—'}</td>${nac ? `<td>${esc(provNombre(t.provincia_id))}</td>` : ''}<td>${esc(t.nombre)}</td><td>${esc(t.juego || '')}</td><td class="n">${num(t.n)}</td></tr>`).join('')}</tbody></table>` : ''}
       <h2>Listado de competidores</h2>
       <table class="tabla comp-rep"><thead><tr><th class="n">N°</th><th>Nombre</th><th>Nick</th>${nac ? '<th>Provincia</th>' : ''}<th>Juegos</th><th>Ciudad / equipo</th><th>Mail</th><th>Teléfono</th><th class="n">Torneos</th></tr></thead><tbody>
@@ -1044,18 +1134,27 @@
     </div>`;
   }
 
-  async function descargarCompetidores(vis, f) {
-    if (!vis.length) return toast('No hay competidores para descargar.', 'error');
-    const nombreArch = `competidores-deva_${f.provincia_id ? provNombre(f.provincia_id).replace(/\s+/g, '-') + '_' : ''}${f.juego ? f.juego.replace(/\W+/g, '-') + '_' : ''}${hoyISO()}`;
+  async function descargarCompetidores(vis, f, todos = []) {
+    if (!vis.length) return toast('No hay competidores para descargar con estos filtros.', 'error');
+    const trozo = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '');
+    const partes = [f.provincia_id ? provNombre(f.provincia_id) : f.region, f.juego].filter(Boolean).map(trozo);
+    const nombreArch = ['competidores-deva', ...partes, hoyISO()].join('_');
     const filas = vis.map((c, i) => ({ 'N°': i + 1, 'Nombre': c.nombre || '', 'Nick': c.alias || '', 'Provincia': provNombre(c.provincia_id), 'Región': provRegion(c.provincia_id),
       'Juegos': (c.juegos || []).join(', '), 'Ciudad': c.ciudad || '', 'Equipo / club': c.equipo || '', 'Mail': c.email || '', 'Teléfono': c.telefono || '',
-      'Cantidad de torneos': (c.torneos || []).length, 'Torneos': (c.torneos || []).map(t => t.nombre + (t.fecha ? ` (${fCorta(t.fecha)})` : '')).join(' | '), 'Notas': c.notas || '' }));
+      'Cantidad de torneos': (c.torneos || []).length, 'Último torneo': ultimoTorneo(c) ? fCorta(ultimoTorneo(c)) : '',
+      'Torneos': (c.torneos || []).map(t => t.nombre + (t.fecha ? ` (${fCorta(t.fecha)})` : '')).join(' | '), 'Notas': c.notas || '' }));
+    const filtros = descFiltrosComp(f, todos);
     try {
       await cargarLib('xlsx');
       const X = window.XLSX, wb = X.utils.book_new();
       const hoja = (rows, anchos) => { const ws = X.utils.json_to_sheet(rows); ws['!cols'] = anchos.map(w => ({ wch: w })); return ws; };
-      X.utils.book_append_sheet(wb, hoja(filas, [5, 26, 16, 18, 10, 20, 16, 20, 28, 16, 10, 50, 24]), 'Competidores');
-      X.utils.book_append_sheet(wb, hoja(torneosDe(vis).map(t => ({ 'Fecha': t.fecha ? fCorta(t.fecha) : '', 'Provincia': provNombre(t.provincia_id), 'Torneo': t.nombre, 'Juego': t.juego || '', 'Jugadores': t.n })), [12, 20, 40, 18, 10]), 'Torneos');
+      X.utils.book_append_sheet(wb, hoja(filas, [5, 26, 16, 18, 10, 20, 16, 20, 28, 16, 10, 12, 50, 24]), 'Competidores');
+      X.utils.book_append_sheet(wb, hoja(torneosDe(vis, (usaTorneos(f) || f.juego) ? f : null).map(t => ({ 'Fecha': t.fecha ? fCorta(t.fecha) : '', 'Provincia': provNombre(t.provincia_id), 'Torneo': t.nombre, 'Juego': t.juego || '', 'Jugadores': t.n })), [12, 20, 40, 18, 10]), 'Torneos');
+      const info = [['Portal de Referentes DEVA · Competidores'], ['Descargado', new Date().toLocaleString('es-AR')], ['Por', S.yo.nombre || S.yo.email],
+        ['Competidores', vis.length], [], ['Filtros aplicados'], ...(filtros.length ? filtros.map(x => [x]) : [['Ninguno (todos)']]),
+        [], ['Contiene datos personales: usarlos solo para convocatorias de DEVA.']];
+      const wsI = X.utils.aoa_to_sheet(info); wsI['!cols'] = [{ wch: 50 }, { wch: 30 }];
+      X.utils.book_append_sheet(wb, wsI, 'Filtros');
       X.writeFile(wb, nombreArch + '.xlsx');
     } catch (err) {
       console.error(err);                                                           // sin la librería: CSV que también abre Excel

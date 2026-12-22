@@ -419,3 +419,13 @@ details.pegar textarea { width: 100%; margin: 8px 0; }
 .comp-rep td, .comp-rep th { padding: 5px 6px; word-break: break-word; }
 @media (max-width: 760px) { .vh { flex-wrap: wrap; } .vh-btns { justify-content: flex-start; } }
 @media print { .comp-rep { font-size: 7.5pt; } }
+
+/* Competidores · filtros avanzados */
+.comp-filtros { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+.comp-filtros .fl { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; opacity: .9; }
+.comp-filtros .fl select, .comp-filtros .fl input { width: 100%; }
+.comp-filtros .fl-ancho { grid-column: span 2; }
+.comp-acc { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.comp-acc .cuenta { margin-right: auto; }
+.rep-filtros { font-size: .85rem; margin: 6px 0 10px; }
+@media (max-width: 560px) { .comp-filtros .fl-ancho { grid-column: span 1; } .comp-acc .cuenta { width: 100%; } }
